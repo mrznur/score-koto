@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -20,12 +20,12 @@ import StatBar from '../components/match/StatBar';
 import LiveDot from '../components/ui/LiveDot';
 import TeamBadge from '../components/ui/TeamBadge';
 import { footballApi, FootballMatch } from '../services/api';
+import { formatElapsed } from '../utils/matchDisplay';
 
 const TABS = ['OVERVIEW', 'STATS', 'LINEUP', 'COMMENTARY'];
 
 // How often to silently refresh a LIVE match while this screen is open.
-// Set to 0 to disable. The backend now proxies Goal API directly with no
-// quota limit, so the 60s live refresh is safe.
+// Set to 0 to disable. Backend caching coalesces this with other detail readers.
 const LIVE_REFRESH_MS = 60_000;
 
 type MatchDetail = {
@@ -35,6 +35,8 @@ type MatchDetail = {
   lineups: any;
   commentary: any[];
   goalApiAvailable: boolean;
+  degraded: boolean;
+  unavailableSections: string[];
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -64,16 +66,16 @@ const STATIC_STATUS: Record<string, string> = {
   LIVE: 'LIVE',
 };
 
-function statusLabel(s: string, elapsed: number | null) {
-  // Some providers do not send the minute, so never show a fake "0'"
-  if (s === '1H') return elapsed != null ? `${elapsed}' — FIRST HALF` : 'IN PLAY';
-  if (s === '2H') return elapsed != null ? `${elapsed}' — SECOND HALF` : 'IN PLAY';
-  if (s === 'ET') return elapsed != null ? `${elapsed}' — EXTRA TIME` : 'EXTRA TIME';
+function statusLabel(s: string, elapsed: number | null, elapsedExtra: number | null) {
+  const minute = formatElapsed(elapsed, elapsedExtra);
+  if (s === '1H') return minute ? `${minute} — FIRST HALF` : 'IN PLAY';
+  if (s === '2H') return minute ? `${minute} — SECOND HALF` : 'IN PLAY';
+  if (s === 'ET') return minute ? `${minute} — EXTRA TIME` : 'EXTRA TIME';
   return STATIC_STATUS[s] ?? s;
 }
 
 function isLive(s?: string | null) {
-  return !!s && ['1H', 'HT', '2H', 'ET', 'P', 'BT'].includes(s);
+  return !!s && ['LIVE', '1H', 'HT', '2H', 'ET', 'P', 'BT'].includes(s);
 }
 
 function fmtDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions): string {
@@ -238,7 +240,7 @@ export default function MatchDetailScreen() {
           eyebrow={`${competition.toUpperCase()}${match.round ? ` · ${match.round.toUpperCase()}` : ''}`}
           title="Match centre"
           onBack={() => navigation.goBack()}
-          action={live ? <LiveDot label={match.elapsed ? `${match.elapsed}'` : 'LIVE'} /> : undefined}
+          action={live ? <LiveDot label={formatElapsed(match.elapsed, match.elapsedExtra) ?? 'LIVE'} /> : undefined}
         />
       </View>
 
@@ -267,7 +269,7 @@ export default function MatchDetailScreen() {
         </View>
         <View style={styles.statusRow}>
           {live && <LiveDot />}
-          <Text style={[styles.statusText, { color: colors.text }]}>{statusLabel(match.status, match.elapsed)}</Text>
+          <Text style={[styles.statusText, { color: colors.text }]}>{statusLabel(match.status, match.elapsed, match.elapsedExtra)}</Text>
         </View>
         <Text style={[styles.small, { color: colors.muted, marginTop: 4 }]}>
           {fmtDate(match.kickoff, KICKOFF_FORMAT).toUpperCase()}
@@ -289,6 +291,13 @@ export default function MatchDetailScreen() {
         {/* OVERVIEW */}
         {tab === 'OVERVIEW' && (
           <>
+            {data.degraded && (
+              <TouchableOpacity onPress={() => load('pull')} style={{ paddingVertical: 12 }}>
+                <Text style={{ fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 9, color: Colors.primary, textAlign: 'center' }}>
+                  {`${(data.unavailableSections ?? []).join(', ').toUpperCase()} UNAVAILABLE · TAP TO RETRY`}
+                </Text>
+              </TouchableOpacity>
+            )}
             <SectionHeader number="01" title="Match info" />
             <View style={[styles.card, { borderColor: colors.line, backgroundColor: colors.surface }]}>
               {[
@@ -296,7 +305,7 @@ export default function MatchDetailScreen() {
                 match.round && ['ROUND', match.round],
                 match.venue && ['VENUE', match.venue],
                 ['KICKOFF', fmtDate(match.kickoff, KICKOFF_FORMAT)],
-                ['STATUS', statusLabel(match.status, match.elapsed)],
+                ['STATUS', statusLabel(match.status, match.elapsed, match.elapsedExtra)],
               ].filter(Boolean).map((row: any, i, arr) => (
                 <View key={row[0]} style={[styles.infoRow, i < arr.length - 1 && { borderBottomColor: colors.line, borderBottomWidth: 1 }]}>
                   <Text style={[styles.infoLabel, { color: colors.muted }]}>{row[0]}</Text>

@@ -5,10 +5,23 @@
 ### Goal API (sole provider)
 - **Base URL:** `https://api.goal-api.com/v1`
 - **Auth header:** `Authorization: Bearer <GOAL_API_KEY>`
-- **Quota:** 1,000 requests/day (free tier), tracked in the `ApiUsage` table; hard stop at 90% (900); served from stale cache after that
+- **Quota:** 1,000 requests/day by default (`GOAL_API_DAILY_LIMIT`), tracked in `ApiUsage`; hard stop at 90% (900)
+- **Cache:** bounded LRU, 100 endpoints by default (`GOAL_API_CACHE_MAX_ENTRIES`), with per-endpoint single-flight request coalescing
 - **Used by:** `GoalApiProvider`
 
-Football endpoints are **pass-through Goal API proxies with no server-side caching**: every read hits Goal API directly and returns the normalized result. Nothing is persisted in the database, so data is always as fresh as the latest API call.
+Football match data is not persisted in PostgreSQL. Cache hits do not count as upstream requests. `lastSyncedAt` is the actual provider fetch time, not the time a cached response was read. Upstream failures can use stale cache only within the limits below; after that they return an explicit error. Malformed list/detail payloads are never converted to successful empty responses.
+
+| Data | Fresh TTL | Maximum stale fallback |
+|------|-----------|------------------------|
+| Live fixtures | 2 min | 10 min |
+| Results / team fixtures / standings | 5 min | 30 min for results; 60 min for team fixtures/standings |
+| Today's by-date fixtures | 5 min | 30 min |
+| Other by-date fixtures | 60 min | 24 h |
+| Match detail, events, statistics, commentary | 60 s | 10 min |
+| Lineups | 10 min | 60 min |
+| Team profile / squad | 60 min | 24 h |
+
+Normalization uses the documented `matchStatus` and `matchPeriod` enums, not the legacy string `matchLive`. Team and league IDs remain raw provider IDs and may be null. `kickoffUtc` is preferred, with `matchDate` + `matchTime` as fallback; missing/invalid kickoffs remain null. Stoppage time is exposed as `elapsed` plus `elapsedExtra`.
 
 #### Endpoints used
 | Endpoint | Description |
@@ -38,9 +51,9 @@ The Goal API fixture id (`goalApiId`) is exposed on every normalized match as `i
 ### CricketData — cricapi.com (primary + optional secondary)
 - **Base URL:** `https://api.cricapi.com/v1`
 - **Auth param:** `?apikey=KEY` (appended to every request)
-- **Quota:** 100 requests/day per key
-- **Keys:** `CRICKET_API_KEY` (required), `CRICKET_API_KEY_2` (optional second key — adds another 100/day)
-- **Used by:** `CricketProviderManager` — rotates to the second key when the first is exhausted
+- **Quota:** 100 requests/day per key by default (`CRICKET_API_DAILY_LIMIT`)
+- **Keys:** `CRICKET_API_KEY` (required), `CRICKET_API_KEY_2` (optional second key)
+- **Used by:** `CricketProviderManager` — reserves attempts synchronously, reconciles `info.hitsToday`/`info.hitsLimit`, resets local usage on UTC day rollover, and rotates on quota/authentication/key failures
 
 #### Endpoints used
 | Endpoint | Description |
@@ -55,13 +68,15 @@ The Goal API fixture id (`goalApiId`) is exposed on every normalized match as `i
 
 Ball-by-ball data is not available on the free plan (`bbbEnabled: false`).
 
+`currentMatches` is fully paginated before any synchronization write. A 20-page safety limit fails the sync rather than accepting incomplete data. Only complete successful syncs mark disappeared active records stale. Scorecards are persisted transactionally and loaded on demand for match detail; a provider failure does not delete the last valid scorecard.
+
 ---
 
 ## Quota budget
 
 | Provider | Daily limit | Jobs |
 |----------|-------------|------|
-| Goal API | 1,000/day (hard stop at 900) | Live push (every 2 min, pass-through), by-date, results, match detail — all pass-through, no DB |
-| CricketData | 100/day × keys | Current matches every 5–30 min (synced to DB) |
+| Goal API | 1,000/day (hard stop at 900) | Live-only push every 2 min from 06:00–23:59 UTC: at most 540 scheduled calls, leaving approximately 360 for on-demand traffic |
+| CricketData | 100/day × keys | Fully paginated current-match sync every 5–30 min, plus on-demand scorecards |
 
-Goal API free tier is 1,000 requests/day, tracked in the `ApiUsage` table, hard stop at 90% (900), served from stale cache after that. CricketData quota is tracked in-memory inside `CricketProviderManager` (a per-key `used` counter that resets on restart); when the primary key is exhausted the manager rotates to the secondary key.
+Goal API usage is tracked in `ApiUsage`; fresh cache hits and coalesced duplicate callers do not add upstream usage. At the hard stop or during provider failures, only cache entries within their finite stale window can be served. CricketData counters are process-local, reset on restart and UTC day rollover, and are reconciled with provider-reported usage after responses. Separate backend processes do not share the in-memory cricket counters, so deployments must account for that when running multiple instances.

@@ -1,7 +1,7 @@
 import { FollowedItem } from '../hooks/useFollowing';
 import { FootballMatch } from '../services/api';
 import { FollowedTeams, isFollowedMatch, normTeam } from './footballRanking';
-import { dedupeMatches, isFinishedStatus, isLiveStatus, sameMatch } from './featured';
+import { dedupeMatches, isFinishedStatus, isLiveStatus, kickoffTimestamp, sameMatch } from './featured';
 
 export function buildFollowedTeams(items: FollowedItem[]): FollowedTeams {
   const ids = new Set<string>();
@@ -31,13 +31,17 @@ export function pickYourTeamsMatches(
     const mine = all.filter(m => isFollowedMatch(m, one));
     if (mine.length === 0) continue;
 
-    const time = (m: FootballMatch) => new Date(m.kickoff).getTime();
+    const time = (m: FootballMatch) => kickoffTimestamp(m) ?? Number.NaN;
     const live = mine.find(m => isLiveStatus(m.status));
     let best: FootballMatch | undefined = live;
 
     if (!best) {
-      const finished = mine.filter(m => isFinishedStatus(m.status)).sort((a, b) => time(b) - time(a))[0];
-      const upcoming = mine.filter(m => m.status === 'NS').sort((a, b) => time(a) - time(b))[0];
+      const finished = mine
+        .filter(m => isFinishedStatus(m.status) && Number.isFinite(time(m)))
+        .sort((a, b) => time(b) - time(a))[0];
+      const upcoming = mine
+        .filter(m => m.status === 'NS' && Number.isFinite(time(m)))
+        .sort((a, b) => time(a) - time(b))[0];
       if (finished && upcoming) {
         best = Math.abs(time(finished) - now) <= Math.abs(time(upcoming) - now) ? finished : upcoming;
       } else {

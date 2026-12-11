@@ -3,13 +3,24 @@ import { bigMatchKey, clubRank, FollowedTeams, normTeam } from './footballRankin
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-const LIVE_STATUSES = ['1H', 'HT', '2H', 'ET', 'P', 'BT'];
+export function kickoffTimestamp(m: Pick<FootballMatch, 'kickoff'>): number | null {
+  if (!m.kickoff) return null;
+  const timestamp = new Date(m.kickoff).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+export function kickoffUtcDate(m: Pick<FootballMatch, 'kickoff'>): string | null {
+  const timestamp = kickoffTimestamp(m);
+  return timestamp === null ? null : new Date(timestamp).toISOString().split('T')[0];
+}
+
+const LIVE_STATUSES = ['LIVE', '1H', 'HT', '2H', 'ET', 'P', 'BT'];
 const FINISHED_STATUSES = ['FT', 'AET', 'PEN'];
 export const isLiveStatus = (s: string) => LIVE_STATUSES.includes(s);
 export const isFinishedStatus = (s: string) => FINISHED_STATUSES.includes(s);
 
 // Not started yet: anything that is not live, finished, postponed, cancelled or abandoned
-const NOT_PLAYING = ['PST', 'CANC', 'ABD', 'AWD', 'WO', 'SUSP', 'INT'];
+const NOT_PLAYING = ['PST', 'CANC', 'ABD', 'AWD', 'WO', 'SUSP', 'INT', 'UNKNOWN'];
 export const isUpcomingStatus = (s: string) =>
   !isLiveStatus(s) && !isFinishedStatus(s) && !NOT_PLAYING.includes(s);
 
@@ -19,9 +30,9 @@ const START_GRACE_MS = 5 * 60_000;
 export function fixEarlyLive(list: FootballMatch[], now = Date.now()): FootballMatch[] {
   return list.map(m => {
     if (!isLiveStatus(m.status)) return m;
-    const t = new Date(m.kickoff).getTime();
-    return Number.isFinite(t) && t - now > START_GRACE_MS
-      ? { ...m, status: 'NS', elapsed: null }
+    const t = kickoffTimestamp(m);
+    return t !== null && t - now > START_GRACE_MS
+      ? { ...m, status: 'NS', elapsed: null, elapsedExtra: null }
       : m;
   });
 }
@@ -48,7 +59,10 @@ function canonTeam(name: string): string {
   return c;
 }
 
-const kickoffMinute = (m: FootballMatch) => Math.round(new Date(m.kickoff).getTime() / 60000);
+const kickoffMinute = (m: FootballMatch) => {
+  const timestamp = kickoffTimestamp(m);
+  return timestamp === null ? Number.NaN : Math.round(timestamp / 60000);
+};
 
 export function sameMatch(a: FootballMatch, b: FootballMatch): boolean {
   if (a.id === b.id) return true;
@@ -109,22 +123,24 @@ export function buildFeatured(
     if (seen.has(m.id)) continue;
     seen.add(m.id);
     if (!bigMatchKey(m, followed)) continue;
-    const t = new Date(m.kickoff).getTime();
-    if (!Number.isFinite(t) || Math.abs(t - now) > DAY_MS) continue;
+    const t = kickoffTimestamp(m);
+    if (t === null || Math.abs(t - now) > DAY_MS) continue;
     if (isFinishedStatus(m.status)) items.push({ match: m, mode: 'result' });
     else if (isLiveStatus(m.status)) items.push({ match: m, mode: 'live' });
     else if (m.status === 'NS') items.push({ match: m, mode: 'upcoming' });
   }
   items.sort(
     (a, b) =>
-      Math.abs(new Date(a.match.kickoff).getTime() - now) -
-      Math.abs(new Date(b.match.kickoff).getTime() - now),
+      Math.abs((kickoffTimestamp(a.match) ?? 0) - now) -
+      Math.abs((kickoffTimestamp(b.match) ?? 0) - now),
   );
   return items.slice(0, 8);
 }
 
 export function kickoffTime(m: FootballMatch): string {
-  return new Date(m.kickoff).toLocaleTimeString('en-US', {
+  const timestamp = kickoffTimestamp(m);
+  if (timestamp === null) return '—';
+  return new Date(timestamp).toLocaleTimeString('en-US', {
     hour: '2-digit', minute: '2-digit', hour12: false,
   });
 }

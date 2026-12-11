@@ -134,7 +134,8 @@ export type FollowedTeams = { ids: Set<string>; names: Set<string> };
 export function isFollowedMatch(m: FootballMatch, f?: FollowedTeams): boolean {
   if (!f) return false;
   return (
-    f.ids.has(String(m.homeTeamId)) || f.ids.has(String(m.awayTeamId)) ||
+    (m.homeTeamId !== null && f.ids.has(m.homeTeamId)) ||
+    (m.awayTeamId !== null && f.ids.has(m.awayTeamId)) ||
     f.names.has(normTeam(m.homeTeam)) || f.names.has(normTeam(m.awayTeam))
   );
 }

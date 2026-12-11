@@ -1,4 +1,3 @@
-import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { teams } from '../../constants/teams';
 import { Fonts } from '../../constants/typography';

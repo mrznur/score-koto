@@ -6,24 +6,25 @@ export interface NormalizedFootballMatch {
   providerName: string; // which API it came from
   homeTeam: string;
   awayTeam: string;
-  homeTeamId: string;
-  awayTeamId: string;
+  homeTeamId: string | null;
+  awayTeamId: string | null;
   homeTeamLogo: string | null;
   awayTeamLogo: string | null;
   homeScore: number | null;
   awayScore: number | null;
-  status: string; // NS, 1H, HT, 2H, FT, AET, PEN, PST, CANC
+  status: string; // NS, LIVE, 1H, HT, 2H, ET, P, FT, AET, PEN, PST, CANC, ABD, SUSP, UNKNOWN
   elapsed: number | null;
+  elapsedExtra: number | null;
   competition: string;
-  competitionId: string;
+  competitionId: string | null;
   competitionLogo: string | null;
   country: string | null;
   countryFlag: string | null;
   season: number;
   round: string | null;
   venue: string | null;
-  kickoff: Date;
-  lastSyncedAt: Date; // when Goal API last returned this row
+  kickoff: Date | null;
+  lastSyncedAt: Date; // when Goal API actually returned this row, including cache hits
 }
 
 export interface NormalizedCricketMatch {

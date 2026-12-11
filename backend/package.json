@@ -4,6 +4,7 @@
   "description": "Score Koto sports data API",
   "scripts": {
     "build": "nest build",
+    "test": "jest --runInBand",
     "dev": "ts-node-dev --respawn --transpile-only src/main.ts",
     "start": "node dist/main",
     "prisma:generate": "prisma generate",
@@ -32,8 +33,11 @@
     "@nestjs/cli": "^10.3.0",
     "@nestjs/testing": "^10.3.0",
     "@types/express": "^4.17.21",
+    "@types/jest": "^29.5.14",
     "@types/node": "^20.11.0",
+    "jest": "^29.7.0",
     "prisma": "^5.22.0",
+    "ts-jest": "^29.4.15",
     "ts-node": "^10.9.2",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.3.3"

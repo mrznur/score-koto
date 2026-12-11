@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, TouchableWithoutFeedback, View } from 'react-native';
 import { Colors } from '../../constants/colors';
 

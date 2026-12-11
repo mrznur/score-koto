@@ -23,6 +23,7 @@ model CricketMatch {
   seriesId     String?
   matchStarted Boolean  @default(false)
   matchEnded   Boolean  @default(false)
+  stale        Boolean  @default(false) // active match absent from a complete provider sync
   lastSyncedAt DateTime @default(now())
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -30,6 +31,7 @@ model CricketMatch {
   scorecard    CricketScorecard[]
 
   @@index([matchStarted, matchEnded])
+  @@index([stale])
   @@index([date])
 }
 

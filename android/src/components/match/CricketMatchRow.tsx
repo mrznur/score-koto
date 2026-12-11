@@ -1,46 +1,61 @@
-import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Fonts } from '../../constants/typography';
 import { useAppColors } from '../../hooks/useAppColors';
+import { CricketMatch } from '../../services/api';
+import { cricketScore } from '../../utils/matchDisplay';
 import LiveDot from '../ui/LiveDot';
 import TeamBadge from '../ui/TeamBadge';
 
 interface CricketMatchRowProps {
-  onClick?: () => void;
+  match: CricketMatch;
+  onPress?: () => void;
+  showDate?: boolean;
 }
 
-export default function CricketMatchRow({ onClick }: CricketMatchRowProps) {
+export default function CricketMatchRow({ match, onPress, showDate = false }: CricketMatchRowProps) {
   const { colors } = useAppColors();
+  const live = !match.stale && match.matchStarted && !match.matchEnded;
+  const date = new Date(match.date);
+  const dateLabel = Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 
   return (
     <TouchableOpacity
       style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.line }]}
-      onPress={onClick}
-      activeOpacity={onClick ? 0.7 : 1}
+      onPress={onPress}
+      activeOpacity={onPress ? 0.8 : 1}
     >
-      {/* Top meta row */}
       <View style={styles.metaRow}>
-        <LiveDot label="2ND INN" />
-        <Text style={[styles.ovText, { color: colors.muted }]}>12.4 OV</Text>
+        {live
+          ? <LiveDot label={match.matchType.toUpperCase()} />
+          : <Text style={[styles.metaText, { color: colors.muted }]}>{match.matchType.toUpperCase()}</Text>}
+        <Text style={[styles.matchName, { color: colors.muted }]} numberOfLines={1}>
+          {match.name}
+        </Text>
+        {showDate && (
+          <Text style={[styles.metaText, { color: colors.muted }]}>{dateLabel}</Text>
+        )}
       </View>
 
-      {/* India row */}
-      <View style={styles.teamRow}>
-        <TeamBadge team="India" small />
-        <Text style={[styles.teamName, { color: colors.text }]}>INDIA</Text>
-        <Text style={[styles.score, { color: colors.text }]}>164/4</Text>
-      </View>
+      {match.teams.slice(0, 2).map((team, index) => {
+        const info = match.teamInfo?.find(t => t.name === team);
+        const score = cricketScore(match, team, index);
+        return (
+          <View key={`${team}-${index}`} style={[styles.teamRow, index > 0 && styles.secondTeam]}>
+            <TeamBadge team={team} logoUrl={info?.img} small />
+            <Text style={[styles.teamName, { color: colors.text }]} numberOfLines={1}>
+              {info?.shortname ?? team.toUpperCase()}
+            </Text>
+            <Text style={[styles.score, { color: colors.text }]}>
+              {score ? `${score.r}/${score.w}` : '-'}
+            </Text>
+          </View>
+        );
+      })}
 
-      {/* Australia row (dimmed) */}
-      <View style={styles.teamRow}>
-        <TeamBadge team="Australia" small />
-        <Text style={[styles.teamName, { color: colors.muted }]}>AUSTRALIA</Text>
-        <Text style={[styles.score, { color: colors.muted }]}>198/7</Text>
-      </View>
-
-      {/* Note */}
-      <Text style={[styles.note, { color: colors.muted }]}>
-        India need 35 from 44 balls · RR 7.84
+      <Text style={[styles.status, { color: colors.muted }]} numberOfLines={2}>
+        {match.status}
       </Text>
     </TouchableOpacity>
   );
@@ -49,38 +64,47 @@ export default function CricketMatchRow({ onClick }: CricketMatchRowProps) {
 const styles = StyleSheet.create({
   container: {
     borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    gap: 7,
+    borderTopWidth: 0,
+    padding: 12,
+    marginBottom: 2,
   },
   metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
+    marginBottom: 10,
   },
-  ovText: {
+  metaText: {
+    fontFamily: Fonts.jetbrainsMono,
+    fontSize: 9,
+  },
+  matchName: {
     fontFamily: Fonts.jetbrainsMono,
     fontSize: 8,
+    flex: 1,
   },
   teamRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    marginBottom: 8,
+  },
+  secondTeam: {
+    opacity: 0.55,
   },
   teamName: {
     fontFamily: Fonts.jetbrainsMonoMedium,
-    fontSize: 10,
-    fontWeight: '500',
+    fontSize: 12,
     flex: 1,
   },
   score: {
     fontFamily: Fonts.jetbrainsMonoMedium,
-    fontSize: 10,
-    fontWeight: '500',
+    fontSize: 14,
   },
-  note: {
+  status: {
     fontFamily: Fonts.jetbrainsMono,
-    fontSize: 8,
-    marginLeft: 31,
+    fontSize: 10,
+    marginTop: 4,
+    lineHeight: 16,
   },
 });

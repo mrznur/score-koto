@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -30,7 +30,8 @@ import YourTeamsSection from '../components/home/YourTeamSection';
 import { buildFollowedTeams, pickYourTeamsMatches } from '../utils/followed';
 import { isTop5League, isTop5OrUcl, sortedLive } from '../utils/footballRanking';
 import {
-  buildFeatured, cleanLive, dedupeMatches, fixEarlyLive, isLiveStatus, isUpcomingStatus, sameMatch,
+  buildFeatured, cleanLive, dedupeMatches, fixEarlyLive, isLiveStatus, isUpcomingStatus,
+  kickoffTimestamp, kickoffUtcDate, sameMatch,
 } from '../utils/featured';
 import { errorMessage, isTopCricketMatch, latestSync, settle } from '../utils/homeHelpers';
 
@@ -135,9 +136,9 @@ export default function HomeScreen() {
   const upcomingList = dedupeMatches([...nearbyFootball, ...upcomingFootball])
     .filter(m =>
       isUpcomingStatus(m.status) &&
-      new Date(m.kickoff).toISOString().split('T')[0] === todayStr &&
+      kickoffUtcDate(m) === todayStr &&
       isTop5OrUcl(m))
-    .sort((a, b) => new Date(a.kickoff).getTime() - new Date(b.kickoff).getTime());
+    .sort((a, b) => (kickoffTimestamp(a) ?? 0) - (kickoffTimestamp(b) ?? 0));
 
   const heroCricket = liveCricket.find(m => m.matchType === 'test' || m.matchType === 'odi' ||
     isTopCricketMatch(m)) ?? null;
@@ -156,7 +157,10 @@ export default function HomeScreen() {
   const nextUpNo = nextNo();
   const sportsNo = nextNo();
 
-  const openMatch = (matchId: string) => navigation.navigate('MatchDetail', { matchId });
+  const openFootballMatch = (matchId: string) =>
+    navigation.navigate('MatchDetail', { matchId, sport: 'football' });
+  const openCricketMatch = (matchId: string) =>
+    navigation.navigate('MatchDetail', { matchId, sport: 'cricket' });
 
   return (
     <ScrollView
@@ -217,7 +221,7 @@ export default function HomeScreen() {
             number={yourTeamsNo}
             matches={yourTeams}
             onSeeAll={() => navigation.navigate('Favorites')}
-            onOpenMatch={openMatch}
+            onOpenMatch={openFootballMatch}
           />
 
           {/* Featured */}
@@ -229,7 +233,7 @@ export default function HomeScreen() {
           />
 
           {featured.length > 0 ? (
-            <FeaturedCarousel featured={featured} cardWidth={cardWidth} onOpenMatch={openMatch} />
+            <FeaturedCarousel featured={featured} cardWidth={cardWidth} onOpenMatch={openFootballMatch} />
           ) : (
             <EmptyCard
               message={failed.football ? 'Could not load live football' : 'No big football matches right now'}
@@ -237,7 +241,7 @@ export default function HomeScreen() {
           )}
 
           {heroCricket ? (
-            <CricketCard match={heroCricket} onPress={() => openMatch(heroCricket.id)} />
+            <CricketCard match={heroCricket} onPress={() => openCricketMatch(heroCricket.id)} />
           ) : (
             <EmptyCard message={failed.cricket ? 'Could not load live cricket' : 'No live cricket right now'} />
           )}
@@ -247,7 +251,7 @@ export default function HomeScreen() {
             number={moreLiveNo}
             matches={moreLive}
             onAllLive={() => navigation.navigate('Live')}
-            onOpenMatch={openMatch}
+            onOpenMatch={openFootballMatch}
           />
 
           {/* Next up */}
@@ -256,7 +260,7 @@ export default function HomeScreen() {
             matches={upcomingList}
             failed={failed.fixtures}
             onOpenFixtures={() => navigation.navigate('Fixtures')}
-            onOpenMatch={openMatch}
+            onOpenMatch={openFootballMatch}
           />
 
           {/* Your sports */}

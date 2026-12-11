@@ -3,7 +3,6 @@ import { TopBar } from '../components/layout/TopBar';
 import { FilterBar } from '../components/match/FilterBar';
 import { FootballRow } from '../components/match/FootballRow';
 import { CricketRow } from '../components/match/CricketRow';
-import { LiveDot } from '../components/ui/LiveDot';
 
 export function Live({ navigate }: { navigate: (v: View) => void }) {
   return (

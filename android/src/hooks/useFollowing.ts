@@ -24,11 +24,6 @@ export function useFollowing() {
       .finally(() => setLoaded(true));
   }, []);
 
-  const save = useCallback(async (next: FollowedItem[]) => {
-    setItems(next);
-    await AsyncStorage.setItem(KEY, JSON.stringify(next));
-  }, []);
-
   const follow = useCallback((item: FollowedItem) => {
     setItems(prev => {
       if (prev.some(i => i.id === item.id && i.type === item.type)) return prev;

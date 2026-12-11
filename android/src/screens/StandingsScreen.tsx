@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -14,7 +14,6 @@ import { Colors } from '../constants/colors';
 import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
 import TopBar from '../components/layout/TopBar';
-import Icon from '../components/ui/Icon';
 import { footballApi } from '../services/api';
 
 type League = { id: string; name: string; country: string; flag: string };

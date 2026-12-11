@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -16,9 +15,11 @@ import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
 import TopBar from '../components/layout/TopBar';
 import LiveDot from '../components/ui/LiveDot';
+import CricketMatchRow from '../components/match/CricketMatchRow';
 import { footballApi, cricketApi, FootballMatch, CricketMatch } from '../services/api';
 import { useLiveUpdates } from '../hooks/useLiveUpdates';
 import { dedupeMatches, cleanLive } from '../utils/featured';
+import { settle } from '../utils/homeHelpers';
 import {
   buildRegionGroups,
   LeagueRow,
@@ -27,43 +28,6 @@ import {
   SportSectionLabel,
   SportFilter,
 } from '../utils/matchGrouping';
-
-function CricketCard({ match, onPress, colors }: { match: CricketMatch; onPress: () => void; colors: any }) {
-  return (
-    <TouchableOpacity
-      style={[styles.cricketCard, { borderColor: colors.line, backgroundColor: colors.surface }]}
-      onPress={onPress}
-      activeOpacity={0.8}
-    >
-      <View style={styles.cricketMeta}>
-        <LiveDot label={match.matchType.toUpperCase()} />
-        <Text style={[styles.small, { color: colors.muted }]} numberOfLines={1}>{match.name}</Text>
-      </View>
-      {(match.teams as string[]).slice(0, 2).map((team: string, i: number) => {
-        const info = (match.teamInfo as any[])?.find((t: any) => t.name === team);
-        const score = match.score?.[i];
-        return (
-          <View key={team} style={[styles.cricketTeamRow, i > 0 && { opacity: 0.55 }]}>
-            {info?.img
-              ? <Image source={{ uri: info.img }} style={styles.cricketLogo} resizeMode="contain" />
-              : <View style={[styles.cricketBadge, { backgroundColor: colors.soft }]}>
-                <Text style={[styles.small, { color: colors.text }]}>{team.charAt(0)}</Text>
-              </View>}
-            <Text style={[styles.cricketTeam, { color: colors.text }]} numberOfLines={1}>
-              {info?.shortname ?? team}
-            </Text>
-            <Text style={[styles.cricketScore, { color: colors.text }]}>
-              {score ? `${score.r}/${score.w}` : '-'}
-            </Text>
-          </View>
-        );
-      })}
-      <Text style={[styles.small, { color: colors.muted, marginTop: 6 }]} numberOfLines={1}>
-        {match.status}
-      </Text>
-    </TouchableOpacity>
-  );
-}
 
 export default function LiveScreen() {
   const insets = useSafeAreaInsets();
@@ -76,20 +40,23 @@ export default function LiveScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [failed, setFailed] = useState({ football: false, cricket: false });
 
   const load = useCallback(async (mode: 'initial' | 'pull') => {
     if (mode === 'pull') setRefreshing(true);
     else setLoading(true);
     try {
       const [fb, cr] = await Promise.all([
-        footballApi.getLive(),
-        cricketApi.getLive(),
+        settle(footballApi.getLive()),
+        settle(cricketApi.getLive()),
       ]);
-      setFootball(dedupeMatches(cleanLive(fb)));
-      setCricket(cr);
-      setLastUpdated(new Date());
+      if (fb.ok) setFootball(dedupeMatches(cleanLive(fb.v)));
+      if (cr.ok) setCricket(cr.v);
+      setFailed({ football: !fb.ok, cricket: !cr.ok });
+      if (fb.ok || cr.ok) setLastUpdated(new Date());
     } catch (e) {
       console.error('LiveScreen load error:', e);
+      setFailed({ football: true, cricket: true });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -103,8 +70,16 @@ export default function LiveScreen() {
   }, [load]);
 
   useLiveUpdates({
-    onFootballUpdate: (matches) => { setFootball(dedupeMatches(cleanLive(matches))); setLastUpdated(new Date()); },
-    onCricketUpdate: (matches) => { setCricket(matches); setLastUpdated(new Date()); },
+    onFootballUpdate: (matches) => {
+      setFootball(dedupeMatches(cleanLive(matches)));
+      setFailed(current => ({ ...current, football: false }));
+      setLastUpdated(new Date());
+    },
+    onCricketUpdate: (matches) => {
+      setCricket(matches);
+      setFailed(current => ({ ...current, cricket: false }));
+      setLastUpdated(new Date());
+    },
   });
 
   const showFootball = sport === 'ALL' || sport === 'FOOTBALL';
@@ -117,6 +92,9 @@ export default function LiveScreen() {
   const secondsAgo = lastUpdated
     ? Math.round((Date.now() - lastUpdated.getTime()) / 1000)
     : null;
+  const anyFailed = failed.football || failed.cricket;
+  const failureLabel = [failed.football ? 'FOOTBALL' : '', failed.cricket ? 'CRICKET' : '']
+    .filter(Boolean).join(' + ');
 
   return (
     <ScrollView
@@ -150,11 +128,22 @@ export default function LiveScreen() {
         </Text>
       </View>
 
+      {!loading && anyFailed && (
+        <TouchableOpacity
+          style={[styles.errorBanner, { borderColor: Colors.primary }]}
+          onPress={() => load('pull')}
+        >
+          <Text style={styles.errorText}>{failureLabel} LIVE DATA UNAVAILABLE · TAP TO RETRY</Text>
+        </TouchableOpacity>
+      )}
+
       {loading ? (
         <ActivityIndicator size="large" color={Colors.primary} style={{ marginTop: 40 }} />
       ) : totalLive === 0 ? (
         <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.muted }]}>No live matches right now</Text>
+          <Text style={[styles.emptyText, { color: colors.muted }]}>
+            {anyFailed ? 'Live data is unavailable' : 'No live matches right now'}
+          </Text>
         </View>
       ) : (
         <>
@@ -171,7 +160,7 @@ export default function LiveScreen() {
                       key={`${league.competition}__${league.country}`}
                       league={league}
                       colors={colors}
-                      onMatchPress={id => navigation.navigate('MatchDetail', { matchId: id })}
+                      onMatchPress={id => navigation.navigate('MatchDetail', { matchId: id, sport: 'football' })}
                     />
                   ))}
                 </View>
@@ -189,11 +178,10 @@ export default function LiveScreen() {
               )}
               <View style={{ paddingHorizontal: 16 }}>
                 {cricket.map(m => (
-                  <CricketCard
+                  <CricketMatchRow
                     key={m.id}
                     match={m}
-                    onPress={() => navigation.navigate('MatchDetail', { matchId: m.id })}
-                    colors={colors}
+                    onPress={() => navigation.navigate('MatchDetail', { matchId: m.id, sport: 'cricket' })}
                   />
                 ))}
               </View>
@@ -216,11 +204,6 @@ const styles = StyleSheet.create({
   compCount: { fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 8 },
   empty: { paddingVertical: 60, alignItems: 'center' },
   emptyText: { fontFamily: Fonts.jetbrainsMono, fontSize: 11 },
-  cricketCard: { borderWidth: 1, borderTopWidth: 0, padding: 12, marginBottom: 2 },
-  cricketMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 10 },
-  cricketTeamRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 7 },
-  cricketLogo: { width: 22, height: 22 },
-  cricketBadge: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
-  cricketTeam: { fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 12, flex: 1 },
-  cricketScore: { fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 14 },
+  errorBanner: { marginHorizontal: 16, marginVertical: 12, padding: 12, borderWidth: 1 },
+  errorText: { fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 9, color: Colors.primary, textAlign: 'center' },
 });

@@ -42,16 +42,17 @@ export class SyncService {
     }
   }
 
-  // Football live-push timer: every 2 minutes. The cache TTL matches so only
-  // 1 real Goal API call is made per tick — cached responses serve all other callers.
-  // Run only when matches are likely happening (6am–midnight UTC) to save quota.
+  // One live request every two minutes from 06:00–23:59 UTC: at most 540 of
+  // the 900-request hard-stop budget per day. Results are fetched on demand,
+  // leaving roughly 360 requests for interactive traffic. Provider caching
+  // coalesces concurrent clients and scheduled requests.
   @Cron('*/2 * * * *')
   async syncFootballLive() {
     const hour = new Date().getUTCHours();
     const likelyActive = hour >= 6 && hour <= 23;
     if (!likelyActive) return;
     await this.runJob('football-live', 2 * 60_000, async () => {
-      const matches = await this.football.getLive();
+      const matches = await this.football.getLiveOnly();
       this.liveGateway.pushFootballUpdate(matches);
       this.logger.log(`[CRON] Pushed ${matches.length} live football matches`);
     });

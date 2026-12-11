@@ -16,8 +16,9 @@ export interface FootballMatch {
   id: string;
   homeTeam: string;
   awayTeam: string;
-  homeTeamId: string;
-  awayTeamId: string;
+  homeTeamId: string | null;
+  awayTeamId: string | null;
+  competitionId: string | null;
   homeTeamLogo: string | null;
   awayTeamLogo: string | null;
   competitionLogo: string | null;
@@ -27,12 +28,20 @@ export interface FootballMatch {
   awayScore: number | null;
   status: string;
   elapsed: number | null;
+  elapsedExtra: number | null;
   competition: string;
   round: string | null;
   venue: string | null;
-  kickoff: string;
+  kickoff: string | null;
   lastSyncedAt: string;
   goalApiId: string;
+}
+
+export interface CricketScore {
+  r: number;
+  w: number;
+  o: number;
+  inning: string | null;
 }
 
 export interface CricketMatch {
@@ -44,10 +53,62 @@ export interface CricketMatch {
   date: string;
   teams: string[];
   teamInfo: Array<{ name: string; shortname: string; img: string }> | null;
-  score: Array<{ r: number; w: number; o: number; inning: string }> | null;
+  score: CricketScore[] | null;
   matchStarted: boolean;
   matchEnded: boolean;
+  stale: boolean;
   lastSyncedAt: string;
+}
+
+export type CricketPlayerReference = string | {
+  name?: string | null;
+  shortname?: string | null;
+} | null;
+
+export interface CricketBattingEntry {
+  batsman?: CricketPlayerReference;
+  player?: CricketPlayerReference;
+  name?: string | null;
+  dismissal?: string | null;
+  runs?: number | string | null;
+  balls?: number | string | null;
+  fours?: number | string | null;
+  sixes?: number | string | null;
+  strikeRate?: number | string | null;
+  r?: number | string | null;
+  b?: number | string | null;
+  sr?: number | string | null;
+}
+
+export interface CricketBowlingEntry {
+  bowler?: CricketPlayerReference;
+  player?: CricketPlayerReference;
+  name?: string | null;
+  overs?: number | string | null;
+  maidens?: number | string | null;
+  runs?: number | string | null;
+  wickets?: number | string | null;
+  economy?: number | string | null;
+  o?: number | string | null;
+  m?: number | string | null;
+  r?: number | string | null;
+  w?: number | string | null;
+  econ?: number | string | null;
+}
+
+export interface CricketScorecardInning {
+  inning?: string | null;
+  name?: string | null;
+  batting?: CricketBattingEntry[] | null;
+  bowling?: CricketBowlingEntry[] | null;
+}
+
+export interface CricketMatchDetail extends CricketMatch {
+  scorecardUnavailable?: boolean;
+  scorecard?: CricketScorecardInning[] | {
+    innings?: CricketScorecardInning[] | null;
+    scorecard?: CricketScorecardInning[] | null;
+  } | null;
 }
 
 // ── Football ───────────────────────────────────────────────────────────────
@@ -72,7 +133,7 @@ export const cricketApi = {
   getLive: () => client.get<CricketMatch[]>('/cricket/live').then(r => r.data),
   getFixtures: () => client.get<CricketMatch[]>('/cricket/fixtures').then(r => r.data),
   getResults: () => client.get<CricketMatch[]>('/cricket/results').then(r => r.data),
-  getMatch: (id: string) => client.get<CricketMatch>(`/cricket/matches/${id}`).then(r => r.data),
+  getMatch: (id: string) => client.get<CricketMatchDetail | null>(`/cricket/matches/${id}`).then(r => r.data),
   getByDate: (date: string) => client.get<CricketMatch[]>(`/cricket/by-date/${date}`).then(r => r.data),
 };
 

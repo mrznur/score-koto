@@ -40,16 +40,3 @@ export function errorMessage(e: any): string {
   }
   return `Server error (${e.response.status})`;
 }
-
-// Matches a score to a team by the innings label (e.g. "India Inning 1") instead of by position
-export function cricketScore(match: CricketMatch, team: string, index: number) {
-  const scores = match.score ?? [];
-  const lower = team.toLowerCase();
-  const matching = scores.filter((s) => s.inning?.toLowerCase().includes(lower));
-  if (matching.length > 0) return matching[matching.length - 1];
-  // If no label names ANY team, fall back to position. Otherwise this team has not batted yet.
-  const labelsNameATeam = scores.some((s) =>
-    match.teams.some((t) => s.inning?.toLowerCase().includes(t.toLowerCase())),
-  );
-  return labelsNameATeam ? null : scores[index] ?? null;
-}

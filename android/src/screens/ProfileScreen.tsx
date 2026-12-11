@@ -1,8 +1,5 @@
-import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { Colors } from '../constants/colors';
 import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
 import TopBar from '../components/layout/TopBar';
@@ -13,8 +10,7 @@ import Toggle from '../components/ui/Toggle';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<any>();
-  const { colors, toggle } = useAppColors();
+  const { colors } = useAppColors();
 
   return (
     <ScrollView

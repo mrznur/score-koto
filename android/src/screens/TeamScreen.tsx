@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -21,7 +21,7 @@ import { useFollowing } from '../hooks/useFollowing';
 
 const TABS = ['OVERVIEW', 'SQUAD', 'RESULTS', 'FIXTURES'];
 
-function isLive(s: string) { return ['1H','HT','2H','ET','P','BT'].includes(s); }
+function isLive(s: string) { return ['LIVE','1H','HT','2H','ET','P','BT'].includes(s); }
 function isFinished(s: string) { return ['FT','AET','PEN'].includes(s); }
 
 function matchStatus(m: any): string {

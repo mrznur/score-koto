@@ -9,8 +9,8 @@ Android App (React Native / Expo)
     ▼
 NestJS Backend
     │
-    ├── Football  ──► Goal API (api.goal-api.com)   ← pass-through proxy, no DB storage
-    │                 sole football provider, 1000 req/day, hard stop at 900 (stale cache after)
+    ├── Football  ──► Goal API (api.goal-api.com)   ← cached proxy, no DB match storage
+    │                 sole football provider, 1000 req/day, hard stop at 900; bounded stale fallback
     │
     ├── Cricket   ──► CricketData (api.cricapi.com/v1) ──► PostgreSQL (cricket data)
     │                 100 req/day × keys, persisted
@@ -19,7 +19,7 @@ NestJS Backend
         Redis (in docker-compose, not yet actively used)
 ```
 
-Football is served as a **Goal API pass-through proxy**: every football endpoint reads Goal API directly on each request and returns the normalized result. No football match data is stored in the database, results are not merged across providers, and there is no server-side cache. Cricket is still synced on a schedule and persisted in PostgreSQL. The Android app never contacts external sports APIs directly — every request goes through the backend.
+Football is served through a **cached Goal API proxy**. No football match data is stored in PostgreSQL and results are not merged across providers. A bounded in-memory LRU cache (100 entries by default) and per-endpoint single-flight requests prevent each client from consuming separate upstream calls. Fresh responses use endpoint-specific TTLs; finite stale fallback is allowed after upstream failures, but malformed responses and exhausted stale data produce explicit HTTP errors rather than successful empty feeds. Cricket is synced on a schedule and persisted in PostgreSQL. The Android app never contacts external sports APIs directly — every request goes through the backend.
 
 The match `id` used throughout the system **is the Goal API fixture id** (`goalApiId`). It flows unchanged from Goal API → backend normalization (`id = goalApiId`) → frontend (React keys, `dedupeMatches`, `sameMatch`, navigation) → back to `/football/matches/:id` for detail. This single id keeps every screen referencing the same match in lock-step.
 
@@ -40,7 +40,7 @@ android/
   index.ts                  Expo entry point
   src/
     navigation/
-      RootNavigator.tsx     NativeStack: Tabs + MatchDetail + Fixtures + Standings + Team
+      RootNavigator.tsx     NativeStack: sport-aware MatchDetail + Fixtures + Standings + Team
       TabNavigator.tsx      5-tab bar: Home, Live, Explore, Favorites, Profile
     screens/                One file per screen
     components/
@@ -114,23 +114,27 @@ The secondary football providers (API-Football, football-data.org, TheSportsDB) 
 
 ### Data model — football
 
-Football has **no database model**. `FootballService` is a stateless pass-through: each method calls `GoalApiProvider` and returns normalized `NormalizedFootballMatch` objects directly to the controller, which serializes them to the client. Nothing is upserted or cached. Each normalized match carries `id`, which equals the Goal API fixture id (`goalApiId`), plus `lastSyncedAt` (when Goal API returned the row).
+Football has **no database model**. `FootballService` calls `GoalApiProvider` and returns normalized `NormalizedFootballMatch` objects directly to the controller. The provider owns the bounded cache and request coalescing; nothing is upserted. Each normalized match carries the raw Goal API fixture id as both `id` and `goalApiId`, raw nullable team/league IDs, nullable `kickoff`, and `lastSyncedAt` representing the actual upstream fetch time (also on cache hits). `elapsedExtra` preserves stoppage time separately from `elapsed`.
+
+Primary football request failures propagate as HTTP errors. Match-detail requests resolve optional sections independently and return `degraded` plus `unavailableSections` when events, statistics, lineups, or commentary fail; the primary fixture must still succeed.
 
 ### Database schema summary
 | Model | Key fields |
 |-------|-----------|
-| `CricketMatch` | `providerId` (unique), teams, score (JSON), matchStarted/matchEnded |
+| `CricketMatch` | `providerId` (unique), teams, score (JSON), matchStarted/matchEnded, `stale` |
 | `CricketScorecard` | per-innings batting/bowling JSON, FK → CricketMatch |
 | `SyncLog` | provider, job, status, records, error, createdAt |
 | `ApiUsage` | provider + date (unique), requests, limit |
 
-There is **no `FootballMatch` model** — football is never persisted. `SyncLog` is written by the cricket sync job only; the football live-push timer does not write to the DB.
+There is **no `FootballMatch` model** — football is never persisted. `SyncLog` is written by the cricket sync job only; the football live-push timer does not write match data to the DB (the shared `ApiUsage` table still tracks upstream quota).
+
+Cricket sync fetches every `currentMatches` page (25 rows per page, with a 20-page safety limit) before writing any rows. Only a complete successful fetch/upsert reconciles active records missing from the provider response to `stale: true`; partial or malformed responses never trigger reconciliation. Normal live/fixture/result/date feeds exclude stale rows. Direct detail retains the stale marker and does not render the match as live. Missing scorecards are fetched on demand using the raw provider match ID; live scorecards can refresh after five minutes, and scorecard-only failures preserve match data with `scorecardUnavailable: true`.
 
 ### Sync schedule
 | Job | Cron | Min gap | Notes |
 |-----|------|---------|-------|
-| Football live-push | `*/2 * * * *` | 2 min | Fetches live matches from Goal API and pushes them to WebSocket. No DB writes. |
-| Cricket | `*/5 * * * *` | 5 min active / 30 min idle | Syncs current matches to the DB and pushes live matches to WebSocket. Throttles automatically. |
+| Football live-push | `*/2 * * * *` | 2 min | 06:00–23:59 UTC only; fetches `/fixtures/live` only and pushes to WebSocket. Maximum 540 scheduled requests/day. |
+| Cricket | `*/5 * * * *` | 5 min active / 30 min idle | Fully paginates current matches into PostgreSQL and pushes non-stale live matches to WebSocket. |
 
 The football today/goalapi-results/upcoming sync jobs are gone — there is no football data to sync. `SyncService` now runs only the two jobs above.
 

@@ -1,28 +1,36 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { GoalApiProvider } from '../providers/goal-api.provider';
 import { NormalizedFootballMatch } from '../providers/provider.types';
 
-// Goal API pass-through proxy: every read hits Goal API directly on each
-// request. No DB match storage, no multi-provider merge/dedup. Each normalized
-// match carries `id` equal to the Goal API fixture id (goalApiId), which is what
-// the frontend uses for React keys, dedupeMatches, sameMatch and navigation.
+// Goal API proxy with provider-level caching and single-flight requests. No DB
+// match storage or multi-provider merge. Each normalized match carries the raw
+// Goal API fixture id used by the frontend for keys, dedupe, and navigation.
 
 @Injectable()
 export class FootballService {
+  private readonly logger = new Logger(FootballService.name);
+
   constructor(private goalApi: GoalApiProvider) {}
 
   // ── Reads (Goal API pass-through) ──────────────────────────────────────────
 
   async getLive(): Promise<NormalizedFootballMatch[]> {
-    // Live first, then today's results. Goal API drops HT/FT matches from
-    // /fixtures/live, so merge results back in and dedupe by id (live wins).
-    const [live, results] = await Promise.all([
-      this.goalApi.getLive().catch(() => []),
-      this.goalApi.getResultsToday().catch(() => []),
+    // Include recently finished matches on this on-demand endpoint. The
+    // scheduler uses getLiveOnly() so this extra results request is not made
+    // every two minutes.
+    const [liveResult, resultsResult] = await Promise.allSettled([
+      this.goalApi.getLive(),
+      this.goalApi.getResultsToday(),
     ]);
+    if (liveResult.status === 'rejected') throw liveResult.reason;
+    if (resultsResult.status === 'rejected') {
+      if (liveResult.value.length === 0) throw resultsResult.reason;
+      this.logger.warn(`Live results unavailable: ${String(resultsResult.reason)}`);
+    }
+    const results = resultsResult.status === 'fulfilled' ? resultsResult.value : [];
     const seen = new Set<string>();
     const out: NormalizedFootballMatch[] = [];
-    for (const m of [...live, ...results]) {
+    for (const m of [...liveResult.value, ...results]) {
       if (!m?.id || seen.has(m.id)) continue;
       seen.add(m.id);
       out.push(m);
@@ -30,13 +38,17 @@ export class FootballService {
     return out;
   }
 
+  async getLiveOnly(): Promise<NormalizedFootballMatch[]> {
+    return this.goalApi.getLive();
+  }
+
   async getFixtures(): Promise<NormalizedFootballMatch[]> {
     const today = new Date().toISOString().split('T')[0];
-    const now = new Date();
-    const matches = await this.goalApi.getByDate(today).catch(() => []);
+    const now = Date.now();
+    const matches = await this.goalApi.getByDate(today);
     return matches
-      .filter((m) => m.status === 'NS' && new Date(m.kickoff) >= now)
-      .sort((a, b) => new Date(a.kickoff).getTime() - new Date(b.kickoff).getTime())
+      .filter((m) => m.status === 'NS' && m.kickoff !== null && m.kickoff.getTime() >= now)
+      .sort((a, b) => (a.kickoff?.getTime() ?? 0) - (b.kickoff?.getTime() ?? 0))
       .slice(0, 50);
   }
 
@@ -50,15 +62,37 @@ export class FootballService {
 
   // :id is the Goal API fixture id (=== normalized match.id).
   async getMatchDetail(id: string) {
-    const [match, events, statistics, lineups, commentary] = await Promise.all([
-      this.goalApi.getFixtureNormalized(id).catch(() => null),
-      this.goalApi.getEvents(id).catch(() => []),
-      this.goalApi.getStatistics(id).catch(() => null),
-      this.goalApi.getLineups(id).catch(() => null),
-      this.goalApi.getCommentary(id).catch(() => []),
+    const sectionNames = ['events', 'statistics', 'lineups', 'commentary'] as const;
+    const [matchResult, ...sectionResults] = await Promise.allSettled([
+      this.goalApi.getFixtureNormalized(id),
+      this.goalApi.getEvents(id),
+      this.goalApi.getStatistics(id),
+      this.goalApi.getLineups(id),
+      this.goalApi.getCommentary(id),
     ]);
+    if (matchResult.status === 'rejected') throw matchResult.reason;
+    const match = matchResult.value;
     if (!match) throw new NotFoundException('Match not found');
-    return { match, events, statistics, lineups, commentary, goalApiAvailable: true };
+
+    const unavailableSections: string[] = [];
+    const sectionValue = <T>(index: number, fallback: T): T => {
+      const result = sectionResults[index] as PromiseSettledResult<T>;
+      if (result.status === 'fulfilled') return result.value;
+      unavailableSections.push(sectionNames[index]);
+      this.logger.warn(`Match ${id} ${sectionNames[index]} unavailable: ${String(result.reason)}`);
+      return fallback;
+    };
+
+    return {
+      match,
+      events: sectionValue(0, []),
+      statistics: sectionValue(1, null),
+      lineups: sectionValue(2, null),
+      commentary: sectionValue(3, []),
+      goalApiAvailable: true,
+      degraded: unavailableSections.length > 0,
+      unavailableSections,
+    };
   }
 
   // ── Standings / teams / leagues ────────────────────────────────────────────
@@ -68,7 +102,9 @@ export class FootballService {
   }
 
   async getTeam(teamId: string) {
-    return this.goalApi.getTeamDetail(teamId);
+    const team = await this.goalApi.getTeamDetail(teamId);
+    if (!team) throw new NotFoundException('Team not found');
+    return team;
   }
 
   async getTeamSquad(teamId: string) {

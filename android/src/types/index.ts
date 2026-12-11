@@ -1,8 +1,9 @@
 export type RootStackParamList = {
   Tabs: undefined;
-  MatchDetail: undefined;
+  MatchDetail: { matchId: string; sport: 'football' | 'cricket' };
   Fixtures: undefined;
   Standings: undefined;
+  Team: { teamId: string; teamName?: string };
 };
 export type TabParamList = {
   Home: undefined;

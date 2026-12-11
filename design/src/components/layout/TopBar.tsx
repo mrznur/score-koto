@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Icon } from '../ui/Icon';
 
 export function TopBar({
   title,
