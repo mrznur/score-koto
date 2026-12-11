@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
+﻿import { useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { FootballMatch, CricketMatch } from '../services/api';
+import type { FootballMatch, CricketMatch } from '../services/api';
 
 const SOCKET_URL = 'http://192.168.0.109:3000';
 

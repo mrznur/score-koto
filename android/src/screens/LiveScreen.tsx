@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   RefreshControl,
@@ -26,8 +26,8 @@ import {
   RegionHeader,
   SportFilterRow,
   SportSectionLabel,
-  SportFilter,
 } from '../utils/matchGrouping';
+import type { SportFilter } from '../utils/matchGrouping';
 
 export default function LiveScreen() {
   const insets = useSafeAreaInsets();
