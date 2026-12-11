@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Colors } from '../../constants/colors';
 import { useAppColors } from '../../hooks/useAppColors';
