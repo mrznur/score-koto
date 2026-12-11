@@ -1,4 +1,3 @@
-import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useAppColors } from '../../hooks/useAppColors';
 import SectionHeader from '../layout/SectionHeader';

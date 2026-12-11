@@ -1,4 +1,3 @@
-import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Colors } from '../../constants/colors';
 import { Fonts } from '../../constants/typography';
@@ -7,6 +6,7 @@ import SectionHeader from '../layout/SectionHeader';
 import FootballMatchRow from '../match/FootballMatchRow';
 import { FootballMatch } from '../../services/api';
 import { canonicalCompetition } from '../../utils/footballRanking';
+import { formatElapsed } from '../../utils/matchDisplay';
 
 export default function MoreLiveSection({
     number, matches, onAllLive, onOpenMatch,
@@ -48,7 +48,7 @@ export default function MoreLiveSection({
                                 homeLogo={m.homeTeamLogo}
                                 awayLogo={m.awayTeamLogo}
                                 score={`${m.homeScore ?? '-'} - ${m.awayScore ?? '-'}`}
-                                status={m.elapsed ? `${m.elapsed}'` : m.status}
+                                status={formatElapsed(m.elapsed, m.elapsedExtra) ?? m.status}
                                 onClick={() => onOpenMatch(m.id)}
                             />
                         ))}

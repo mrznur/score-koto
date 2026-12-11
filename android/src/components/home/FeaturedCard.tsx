@@ -1,12 +1,12 @@
-import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Colors } from '../../constants/colors';
 import { Fonts } from '../../constants/typography';
 import Icon from '../ui/Icon';
 import LiveDot from '../ui/LiveDot';
 import RemoteImage from './RemoteImage';
-import { FeaturedItem, kickoffTime } from '../../utils/featured';
+import { FeaturedItem, kickoffTime, kickoffTimestamp } from '../../utils/featured';
 import { canonicalCompetition } from '../../utils/footballRanking';
+import { formatElapsed } from '../../utils/matchDisplay';
 
 export default function FeaturedCard({
     item, width, onPress,
@@ -14,16 +14,19 @@ export default function FeaturedCard({
     const { match: m, mode } = item;
     const label =
         mode === 'live' ? 'FEATURED MATCH' : mode === 'result' ? 'FULL TIME' : 'UP NEXT';
+    const kickoff = kickoffTimestamp(m);
 
     return (
         <TouchableOpacity style={[styles.heroMatch, { width }]} onPress={onPress} activeOpacity={0.85}>
             <View style={styles.heroLabel}>
                 <Text style={styles.heroLabelText}>{label}</Text>
-                {mode === 'live' && <LiveDot label={m.elapsed ? `${m.elapsed}'` : m.status} />}
+                {mode === 'live' && <LiveDot label={formatElapsed(m.elapsed, m.elapsedExtra) ?? m.status} />}
                 {mode === 'result' && <Text style={styles.heroStatusText}>FT</Text>}
                 {mode === 'upcoming' && (
                     <Text style={styles.heroStatusText}>
-                        {new Date(m.kickoff).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).toUpperCase()}
+                        {kickoff === null
+                            ? 'TBD'
+                            : new Date(kickoff).toLocaleDateString('en-US', { day: 'numeric', month: 'short' }).toUpperCase()}
                     </Text>
                 )}
             </View>
