@@ -24,7 +24,7 @@ import {
   CricketPlayerReference,
   CricketScorecardInning,
 } from '../services/api';
-import { cricketScore } from '../utils/matchDisplay';
+import { cricketScore, isCricketLive, isCricketOutdated } from '../utils/matchDisplay';
 
 function errorMessage(error: any): string {
   if (error?.response?.status === 404) return 'Match not found';
@@ -202,7 +202,8 @@ export default function CricketMatchDetailScreen({ matchId }: { matchId: string 
     );
   }
 
-  const live = !data.stale && data.matchStarted && !data.matchEnded;
+  const live = isCricketLive(data);
+  const outdated = !data.stale && data.matchStarted && !data.matchEnded && isCricketOutdated(data);
   const innings = scorecardInnings(data);
 
   return (
@@ -246,6 +247,7 @@ export default function CricketMatchDetailScreen({ matchId }: { matchId: string 
           );
         })}
         {data.stale && <Text style={styles.staleWarning}>STALE — NO LONGER IN THE LATEST PROVIDER SYNC</Text>}
+        {outdated && <Text style={styles.staleWarning}>DATA OUTDATED, WAITING FOR NEXT SYNC</Text>}
         <Text style={[styles.status, { color: live ? Colors.primary : colors.text }]}>{data.status}</Text>
         <Text style={[styles.meta, { color: colors.muted }]}>{formatDate(data.date).toUpperCase()}</Text>
         {!!data.venue && <Text style={[styles.meta, { color: colors.muted }]}>{data.venue.toUpperCase()}</Text>}

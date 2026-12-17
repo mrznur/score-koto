@@ -1,4 +1,4 @@
-import { SyncService } from './sync.service';
+﻿import { SyncService } from './sync.service';
 
 function createService() {
   const football = {
@@ -13,6 +13,7 @@ function createService() {
   const gateway = {
     pushFootballUpdate: jest.fn(),
     pushCricketUpdate: jest.fn(),
+    clientCount: 1,
   };
   return {
     service: new SyncService(football as any, cricket as any, gateway as any),
@@ -43,5 +44,13 @@ describe('SyncService football quota behavior', () => {
 
     expect(football.getLiveOnly).not.toHaveBeenCalled();
     expect(gateway.pushFootballUpdate).not.toHaveBeenCalled();
+  });
+
+  it('does not call upstream when no socket clients are connected', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-11T12:00:00Z'));
+    const { service, football, gateway } = createService();
+    gateway.clientCount = 0;
+    await service.syncFootballLive();
+    expect(football.getLiveOnly).not.toHaveBeenCalled();
   });
 });

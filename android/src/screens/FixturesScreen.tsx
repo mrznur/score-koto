@@ -17,9 +17,11 @@ import TopBar from '../components/layout/TopBar';
 import DateStrip from '../components/match/DateStrip';
 import Icon from '../components/ui/Icon';
 import CricketMatchRow from '../components/match/CricketMatchRow';
-import { footballApi, cricketApi, FootballMatch, CricketMatch } from '../services/api';
+import type { FootballMatch, CricketMatch } from '../services/api';
+import { fetchFootballForLocalDate, fetchCricketForLocalDate } from '../services/schedule';
 import { dedupeMatches, fixEarlyLive, isLiveStatus, isFinishedStatus, isUpcomingStatus } from '../utils/featured';
 import { settle } from '../utils/homeHelpers';
+import { localDateStr } from '../utils/dates';
 import {
   buildRegionGroups,
   LeagueRow,
@@ -36,7 +38,7 @@ export default function FixturesScreen() {
   const navigation = useNavigation<any>();
   const { colors } = useAppColors();
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = localDateStr();
   const [selectedDate, setSelectedDate] = useState(today);
   const [sportFilter, setSportFilter] = useState<SportFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
@@ -57,8 +59,8 @@ export default function FixturesScreen() {
         setCricketMatches([]);
       }
       const [fb, cr] = await Promise.all([
-        settle(footballApi.getByDate(date)),
-        settle(cricketApi.getByDate(date)),
+        settle(fetchFootballForLocalDate(date)),
+        settle(fetchCricketForLocalDate(date)),
       ]);
       if (id !== requestId.current) return;
       if (fb.ok) setFootballMatches(dedupeMatches(fixEarlyLive(fb.v)));
@@ -155,7 +157,7 @@ export default function FixturesScreen() {
           style={[styles.errorBanner, { borderColor: Colors.primary }]}
           onPress={() => loadDate(selectedDate, true)}
         >
-          <Text style={styles.errorText}>{failureLabel} DATA UNAVAILABLE Â· TAP TO RETRY</Text>
+          <Text style={styles.errorText}>{failureLabel} DATA UNAVAILABLE · TAP TO RETRY</Text>
         </TouchableOpacity>
       )}
 

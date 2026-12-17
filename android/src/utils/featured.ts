@@ -1,5 +1,5 @@
 import { FootballMatch } from '../services/api';
-import { bigMatchKey, clubRank, FollowedTeams, normTeam } from './footballRanking';
+import { bigMatchKey, type FollowedTeams } from './footballRanking';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,54 +45,20 @@ export function cleanLive(list: FootballMatch[]): FootballMatch[] {
 export type CardMode = 'live' | 'result' | 'upcoming';
 export type FeaturedItem = { match: FootballMatch; mode: CardMode };
 
-// The same real match from two providers has different ids and often different team names
-// ("Man City" / "Manchester City"). A team cannot play two matches at the same moment, so:
-// same kickoff minute + same team on either side = same match.
-const canonCache = new Map<string, string>();
-function canonTeam(name: string): string {
-  let c = canonCache.get(name);
-  if (c === undefined) {
-    const r = clubRank(name);
-    c = r !== 99 ? `#${r}` : normTeam(name); // top clubs: all aliases collapse to one value
-    canonCache.set(name, c);
-  }
-  return c;
-}
-
-const kickoffMinute = (m: FootballMatch) => {
-  const timestamp = kickoffTimestamp(m);
-  return timestamp === null ? Number.NaN : Math.round(timestamp / 60000);
-};
-
 export function sameMatch(a: FootballMatch, b: FootballMatch): boolean {
-  if (a.id === b.id) return true;
-  const ta = kickoffMinute(a);
-  if (!Number.isFinite(ta) || ta !== kickoffMinute(b)) return false;
-  return (
-    canonTeam(a.homeTeam) === canonTeam(b.homeTeam) ||
-    canonTeam(a.awayTeam) === canonTeam(b.awayTeam)
-  );
+  return a.id === b.id;
 }
 
-// Keeps the most recently synced row for each real match
+// Keeps the most recently synced row for each match id
 export function dedupeMatches(list: FootballMatch[]): FootballMatch[] {
-  const kept: FootballMatch[] = [];
-  const byMinute = new Map<number, number[]>(); // kickoff minute -> indexes in kept
+  const byId = new Map<string, FootballMatch>();
   for (const m of list) {
-    const t = kickoffMinute(m);
-    const bucket = Number.isFinite(t) ? byMinute.get(t) : undefined;
-    const idx = bucket?.find(i => sameMatch(kept[i], m));
-    if (idx === undefined) {
-      kept.push(m);
-      if (Number.isFinite(t)) {
-        if (bucket) bucket.push(kept.length - 1);
-        else byMinute.set(t, [kept.length - 1]);
-      }
-    } else if (new Date(m.lastSyncedAt).getTime() > new Date(kept[idx].lastSyncedAt).getTime()) {
-      kept[idx] = m;
+    const prev = byId.get(m.id);
+    if (!prev || new Date(m.lastSyncedAt).getTime() > new Date(prev.lastSyncedAt).getTime()) {
+      byId.set(m.id, m);
     }
   }
-  return kept;
+  return [...byId.values()];
 }
 
 // Carousel logic:
@@ -139,14 +105,8 @@ export function buildFeatured(
 
 export function kickoffTime(m: FootballMatch): string {
   const timestamp = kickoffTimestamp(m);
-  if (timestamp === null) return 'â€”';
+  if (timestamp === null) return '—';
   return new Date(timestamp).toLocaleTimeString('en-US', {
     hour: '2-digit', minute: '2-digit', hour12: false,
   });
-}
-
-// UTC date strings (same format FixturesScreen sends to getByDate) for yesterday / today / tomorrow
-export function nearbyDates(): string[] {
-  const now = Date.now();
-  return [now - DAY_MS, now, now + DAY_MS].map(t => new Date(t).toISOString().split('T')[0]);
 }

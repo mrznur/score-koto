@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -14,7 +14,7 @@ import { Colors } from '../constants/colors';
 import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
 import TopBar from '../components/layout/TopBar';
-import { footballApi } from '../services/api';
+import { footballApi, type StandingRow } from '../services/api';
 
 type League = { id: string; name: string; country: string; flag: string };
 
@@ -35,9 +35,11 @@ export default function StandingsScreen() {
 
   const [leagues, setLeagues] = useState<League[]>([]);
   const [selectedLeague, setSelectedLeague] = useState<League | null>(null);
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<StandingRow[]>([]);
+  const [tableError, setTableError] = useState(false);
   const [loadingLeagues, setLoadingLeagues] = useState(true);
   const [loadingTable, setLoadingTable] = useState(false);
+  const reqId = useRef(0);
 
   // Load top leagues on mount
   useEffect(() => {
@@ -51,16 +53,20 @@ export default function StandingsScreen() {
   }, []);
 
   const selectLeague = async (league: League) => {
+    const id = ++reqId.current;
     setSelectedLeague(league);
     setRows([]);
+    setTableError(false);
     setLoadingTable(true);
     try {
       const data = await footballApi.getStandings(league.id);
+      if (id !== reqId.current) return;
       setRows(Array.isArray(data) ? data : []);
-    } catch (e) {
-      console.error('standings error:', e);
+    } catch {
+      if (id !== reqId.current) return;
+      setTableError(true);
     } finally {
-      setLoadingTable(false);
+      if (id === reqId.current) setLoadingTable(false);
     }
   };
 
@@ -146,49 +152,40 @@ export default function StandingsScreen() {
         <ActivityIndicator color={Colors.primary} style={{ marginTop: 40 }} />
       ) : rows.length === 0 ? (
         <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.muted }]}>No standings available</Text>
+          <Text style={[styles.emptyText, { color: colors.muted }]}>
+            {tableError ? 'Could not load standings · pick a league to retry' : 'No standings available'}
+          </Text>
         </View>
       ) : (
         <View style={[styles.table, { borderColor: colors.line }]}>
-          {rows.map((row: any, i: number) => {
-            const pos = parseInt(row.overallLeaguePosition ?? '0');
-            const played = row.overallLeaguePlayed ?? '-';
-            const won = row.overallLeagueW ?? '-';
-            const drawn = row.overallLeagueD ?? '-';
-            const lost = row.overallLeagueL ?? '-';
-            const gf = parseInt(row.overallLeagueGF ?? '0');
-            const ga = parseInt(row.overallLeagueGA ?? '0');
-            const gd = isNaN(gf - ga) ? '-' : (gf - ga > 0 ? `+${gf - ga}` : String(gf - ga));
-            const pts = row.overallLeaguePTS ?? '-';
-            const badge = row.team?.badge ?? null;
-            const promoColor = promotionColor(row.overallPromotion);
-
+          {rows.map((row, i) => {
+            const show = (v: number | null) => (v == null ? '-' : String(v));
+            const gd = row.goalDiff == null ? '-' : row.goalDiff > 0 ? `+${row.goalDiff}` : String(row.goalDiff);
+            const promoColor = promotionColor(row.promotion);
             return (
               <View
-                key={row.id ?? i}
+                key={row.id ?? `${row.teamName}-${i}`}
                 style={[
                   styles.tableRow,
                   { borderBottomColor: colors.line, backgroundColor: colors.surface },
                   promoColor ? { borderLeftWidth: 3, borderLeftColor: promoColor } : {},
                 ]}
               >
-                <Text style={[styles.tdPos, { color: colors.muted }]}>{pos}</Text>
+                <Text style={[styles.tdPos, { color: colors.muted }]}>{show(row.position)}</Text>
                 <View style={styles.tdTeam}>
-                  {badge ? (
-                    <Image source={{ uri: badge }} style={styles.teamBadge} resizeMode="contain" />
+                  {row.badge ? (
+                    <Image source={{ uri: row.badge }} style={styles.teamBadge} resizeMode="contain" />
                   ) : (
                     <View style={[styles.teamBadgePlaceholder, { backgroundColor: colors.soft }]} />
                   )}
-                  <Text style={[styles.teamName, { color: colors.text }]} numberOfLines={1}>
-                    {row.teamName}
-                  </Text>
+                  <Text style={[styles.teamName, { color: colors.text }]} numberOfLines={1}>{row.teamName}</Text>
                 </View>
-                <Text style={[styles.tdStat, { color: colors.muted }]}>{played}</Text>
-                <Text style={[styles.tdStat, { color: colors.muted }]}>{won}</Text>
-                <Text style={[styles.tdStat, { color: colors.muted }]}>{drawn}</Text>
-                <Text style={[styles.tdStat, { color: colors.muted }]}>{lost}</Text>
+                <Text style={[styles.tdStat, { color: colors.muted }]}>{show(row.played)}</Text>
+                <Text style={[styles.tdStat, { color: colors.muted }]}>{show(row.won)}</Text>
+                <Text style={[styles.tdStat, { color: colors.muted }]}>{show(row.drawn)}</Text>
+                <Text style={[styles.tdStat, { color: colors.muted }]}>{show(row.lost)}</Text>
                 <Text style={[styles.tdStat, { color: colors.muted }]}>{gd}</Text>
-                <Text style={[styles.tdPts, { color: colors.text }]}>{pts}</Text>
+                <Text style={[styles.tdPts, { color: colors.text }]}>{show(row.points)}</Text>
               </View>
             );
           })}

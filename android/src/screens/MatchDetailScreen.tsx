@@ -19,27 +19,32 @@ import SectionHeader from '../components/layout/SectionHeader';
 import StatBar from '../components/match/StatBar';
 import LiveDot from '../components/ui/LiveDot';
 import TeamBadge from '../components/ui/TeamBadge';
-import { footballApi, FootballMatch } from '../services/api';
+import { footballApi, type FootballMatch, type MatchSection } from '../services/api';
 import { formatElapsed } from '../utils/matchDisplay';
 
 const TABS = ['OVERVIEW', 'STATS', 'LINEUP', 'COMMENTARY'];
 
-// How often to silently refresh a LIVE match while this screen is open.
-// Set to 0 to disable. Backend caching coalesces this with other detail readers.
-const LIVE_REFRESH_MS = 60_000;
+const LIVE_REFRESH_MS = 120_000;
+
+const TAB_SECTIONS: Record<string, MatchSection[]> = {
+  OVERVIEW: ['events'],
+  STATS: ['statistics'],
+  LINEUP: ['lineups'],
+  COMMENTARY: ['commentary'],
+};
 
 type MatchDetail = {
   match: FootballMatch;
-  events: any[];
-  statistics: any;
-  lineups: any;
-  commentary: any[];
+  events?: any[];
+  statistics?: any;
+  lineups?: any;
+  commentary?: any[];
   goalApiAvailable: boolean;
   degraded: boolean;
   unavailableSections: string[];
 };
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// Helpers
 
 function Logo({ uri, name, size = 42 }: { uri?: string | null; name: string; size?: number }) {
   const [err, setErr] = useState(false);
@@ -68,9 +73,9 @@ const STATIC_STATUS: Record<string, string> = {
 
 function statusLabel(s: string, elapsed: number | null, elapsedExtra: number | null) {
   const minute = formatElapsed(elapsed, elapsedExtra);
-  if (s === '1H') return minute ? `${minute} — FIRST HALF` : 'IN PLAY';
-  if (s === '2H') return minute ? `${minute} — SECOND HALF` : 'IN PLAY';
-  if (s === 'ET') return minute ? `${minute} — EXTRA TIME` : 'EXTRA TIME';
+  if (s === '1H') return minute ? `${minute} � FIRST HALF` : 'IN PLAY';
+  if (s === '2H') return minute ? `${minute} � SECOND HALF` : 'IN PLAY';
+  if (s === 'ET') return minute ? `${minute} � EXTRA TIME` : 'EXTRA TIME';
   return STATIC_STATUS[s] ?? s;
 }
 
@@ -79,9 +84,9 @@ function isLive(s?: string | null) {
 }
 
 function fmtDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions): string {
-  if (!iso) return '—';
+  if (!iso) return '�';
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return '—';
+  if (isNaN(d.getTime())) return '�';
   return d.toLocaleString('en-US', opts);
 }
 
@@ -94,7 +99,6 @@ function toNumber(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-// Share of the bar for the home team. Handles 0 values, nulls and "55%" strings.
 function statPercent(home: unknown, away: unknown): number {
   const h = toNumber(home);
   const a = toNumber(away);
@@ -113,7 +117,6 @@ function errorMessage(e: any): string {
   return `Server error (${e.response.status})`;
 }
 
-// Explains WHY a section is empty, so "not provided" is not confused with "not yet available"
 function emptyMessage(what: string, goalApiAvailable: boolean, status: string, live: boolean): string {
   if (!goalApiAvailable) return `${what} are not provided for this match`;
   if (live) return `${what} will appear as the match progresses`;
@@ -121,7 +124,7 @@ function emptyMessage(what: string, goalApiAvailable: boolean, status: string, l
   return `No ${what.toLowerCase()} available`;
 }
 
-// ── Screen ───────────────────────────────────────────────────────────────────
+// Screen
 
 export default function MatchDetailScreen() {
   const insets = useSafeAreaInsets();
@@ -137,34 +140,30 @@ export default function MatchDetailScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const matchId = route.params?.matchId;
-
-  // Ignore responses that arrive after a newer request started or the screen closed
   const requestId = useRef(0);
+  const loadedSections = useRef(new Set<MatchSection>());
 
   const load = useCallback(
-    async (mode: 'initial' | 'silent' | 'pull') => {
+    async (mode: 'initial' | 'silent' | 'pull', sections: MatchSection[]) => {
       if (!matchId) return;
-      const id = ++requestId.current;
-      if (mode === 'initial') {
-        setLoading(true);
-        setError(null);
-      }
+      const gen = mode === 'initial' ? ++requestId.current : requestId.current;
+      if (mode === 'initial') { setLoading(true); setError(null); }
       if (mode === 'pull') setRefreshing(true);
       try {
-        const res = await footballApi.getMatch(matchId);
-        if (id !== requestId.current) return;
-        setData(res);
+        const res = await footballApi.getMatch(matchId, sections);
+        if (gen !== requestId.current) return;
+        sections.forEach(s => {
+          if (!res.unavailableSections?.includes(s)) loadedSections.current.add(s);
+        });
+        setData(prev => (mode === 'initial' || !prev ? res : { ...prev, ...res }));
         setError(null);
         setRefreshFailed(false);
       } catch (e: any) {
-        if (id !== requestId.current) return;
+        if (gen !== requestId.current) return;
         if (mode === 'initial') setError(errorMessage(e));
-        else setRefreshFailed(true); // keep showing the data we already have
+        else setRefreshFailed(true);
       } finally {
-        if (id === requestId.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
+        if (gen === requestId.current) { setLoading(false); setRefreshing(false); }
       }
     },
     [matchId],
@@ -172,20 +171,25 @@ export default function MatchDetailScreen() {
 
   useEffect(() => {
     setData(null);
-    load('initial');
-    return () => {
-      requestId.current++; // cancel any in-flight request on unmount / match change
-    };
+    loadedSections.current = new Set();
+    load('initial', TAB_SECTIONS.OVERVIEW);
+    return () => { requestId.current++; };
   }, [load]);
+
+  const hasMatch = !!data?.match;
+  useEffect(() => {
+    if (!hasMatch) return;
+    const missing = TAB_SECTIONS[tab].filter(s => !loadedSections.current.has(s));
+    if (missing.length > 0) load('silent', missing);
+  }, [tab, hasMatch, load]);
 
   const live = isLive(data?.match?.status);
 
-  // Auto-refresh only while the match is live and this screen is visible
   useEffect(() => {
     if (!LIVE_REFRESH_MS || !live || !isFocused) return;
-    const timer = setInterval(() => load('silent'), LIVE_REFRESH_MS);
+    const timer = setInterval(() => load('silent', TAB_SECTIONS[tab]), LIVE_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [live, isFocused, load]);
+  }, [live, isFocused, load, tab]);
 
   if (loading) {
     return (
@@ -203,7 +207,7 @@ export default function MatchDetailScreen() {
           {error ?? 'Match data is not available'}
         </Text>
         <View style={styles.errorActions}>
-          <TouchableOpacity onPress={() => load('initial')}>
+          <TouchableOpacity onPress={() => load('initial', TAB_SECTIONS.OVERVIEW)}>
             <Text style={{ fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 10, color: Colors.primary }}>RETRY</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={() => navigation.goBack()}>
@@ -224,11 +228,11 @@ export default function MatchDetailScreen() {
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={{ paddingBottom: 112 }}
       showsVerticalScrollIndicator={false}
-      stickyHeaderIndices={[1]}
+      stickyHeaderIndices={[2]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
-          onRefresh={() => load('pull')}
+          onRefresh={() => load('pull', TAB_SECTIONS[tab])}
           tintColor={Colors.primary}
           colors={[Colors.primary]}
         />
@@ -237,7 +241,7 @@ export default function MatchDetailScreen() {
       {/* TopBar */}
       <View style={{ paddingHorizontal: 16, paddingTop: insets.top }}>
         <TopBar
-          eyebrow={`${competition.toUpperCase()}${match.round ? ` · ${match.round.toUpperCase()}` : ''}`}
+          eyebrow={`${competition.toUpperCase()}${match.round ? ` � ${match.round.toUpperCase()}` : ''}`}
           title="Match centre"
           onBack={() => navigation.goBack()}
           action={live ? <LiveDot label={formatElapsed(match.elapsed, match.elapsedExtra) ?? 'LIVE'} /> : undefined}
@@ -292,9 +296,9 @@ export default function MatchDetailScreen() {
         {tab === 'OVERVIEW' && (
           <>
             {data.degraded && (
-              <TouchableOpacity onPress={() => load('pull')} style={{ paddingVertical: 12 }}>
+              <TouchableOpacity onPress={() => load('pull', TAB_SECTIONS[tab])} style={{ paddingVertical: 12 }}>
                 <Text style={{ fontFamily: Fonts.jetbrainsMonoMedium, fontSize: 9, color: Colors.primary, textAlign: 'center' }}>
-                  {`${(data.unavailableSections ?? []).join(', ').toUpperCase()} UNAVAILABLE · TAP TO RETRY`}
+                  {`${(data.unavailableSections ?? []).join(', ').toUpperCase()} UNAVAILABLE � TAP TO RETRY`}
                 </Text>
               </TouchableOpacity>
             )}
@@ -436,7 +440,7 @@ export default function MatchDetailScreen() {
         )}
 
         <Text style={[styles.updated, { color: refreshFailed ? Colors.primary : colors.muted }]}>
-          {refreshFailed ? 'REFRESH FAILED · ' : ''}SYNCED {fmtDate(match.lastSyncedAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          {refreshFailed ? 'REFRESH FAILED � ' : ''}SYNCED {fmtDate(match.lastSyncedAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
         </Text>
       </View>
     </ScrollView>

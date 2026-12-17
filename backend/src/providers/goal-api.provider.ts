@@ -14,7 +14,7 @@ import axios from 'axios';
 import { NormalizedFootballMatch } from './provider.types';
 import { QuotaService } from '../common/quota.service';
 
-// Current Goal API MatchStatus enum → internal status.
+// Current Goal API MatchStatus enum -> internal status.
 const STATUS_MAP: Record<string, string> = {
   SCHEDULED: 'NS',
   FINISHED: 'FT',
@@ -81,7 +81,7 @@ export class GoalApiProvider implements OnModuleInit {
     try {
       await this.syncCounter();
     } catch (e: any) {
-      this.logger.warn(`Could not load Goal API usage at boot: ${e?.message}`);
+      this.logger.warn('Could not load Goal API usage at boot: ' + e?.message);
     }
   }
 
@@ -121,7 +121,7 @@ export class GoalApiProvider implements OnModuleInit {
   }
 
   private get headers() {
-    return { Authorization: `Bearer ${this.apiKey}` };
+    return { Authorization: 'Bearer ' + this.apiKey };
   }
 
   private async get(endpoint: string) {
@@ -137,7 +137,7 @@ export class GoalApiProvider implements OnModuleInit {
     }
 
     if (this.usedToday >= this.hardStop) {
-      this.lastError = `Goal API daily budget reached (${this.usedToday}/${this.dailyLimit})`;
+      this.lastError = 'Goal API daily budget reached (' + this.hardStop + ')';
       throw new HttpException(this.lastError, HttpStatus.TOO_MANY_REQUESTS);
     }
 
@@ -152,7 +152,7 @@ export class GoalApiProvider implements OnModuleInit {
     }
 
     try {
-      const res = await axios.get(`${this.baseUrl}${endpoint}`, {
+      const res = await axios.get(this.baseUrl + endpoint, {
         headers: this.headers,
         timeout: 10000,
       });
@@ -181,9 +181,11 @@ export class GoalApiProvider implements OnModuleInit {
     }
   }
 
-  // ── Bounded, single-flight cache ───────────────────────────────────────────
+  // -- Bounded, single-flight cache with negative cache --
   private readonly cache = new Map<string, CacheEntry>();
   private readonly inFlight = new Map<string, Promise<CacheEntry>>();
+  private readonly negative = new Map<string, { error: HttpException; until: number }>();
+  private static readonly NEGATIVE_TTL_MS = 5 * 60_000;
 
   private async getCached(
     endpoint: string,
@@ -193,10 +195,15 @@ export class GoalApiProvider implements OnModuleInit {
     const now = Date.now();
     const hit = this.cache.get(endpoint);
     if (hit && hit.expiresAt > now) {
-      // Refresh insertion order so eviction behaves as an LRU cache.
       this.cache.delete(endpoint);
       this.cache.set(endpoint, hit);
       return hit;
+    }
+
+    const known = this.negative.get(endpoint);
+    if (known) {
+      if (known.until > now) throw known.error; // repeated bad IDs cost no quota
+      this.negative.delete(endpoint);
     }
 
     let request = this.inFlight.get(endpoint);
@@ -214,19 +221,29 @@ export class GoalApiProvider implements OnModuleInit {
           }
           return entry;
         })
-        .finally(() => {
-          this.inFlight.delete(endpoint);
-        });
+        .finally(() => { this.inFlight.delete(endpoint); });
       this.inFlight.set(endpoint, request);
     }
 
     try {
       return await request;
     } catch (err: any) {
+      if (!hit && (err instanceof NotFoundException || err instanceof BadRequestException)) {
+        this.negative.delete(endpoint);
+        this.negative.set(endpoint, {
+          error: err,
+          until: Date.now() + GoalApiProvider.NEGATIVE_TTL_MS,
+        });
+        while (this.negative.size > this.cacheMaxEntries) {
+          const oldest = this.negative.keys().next().value;
+          if (!oldest) break;
+          this.negative.delete(oldest);
+        }
+      }
       const staleAge = Date.now() - (hit?.fetchedAt ?? 0);
       if (hit && staleAge <= maxStaleMs) {
         this.logger.warn(
-          `Goal API ${endpoint} failed (${err?.message}), serving ${Math.round(staleAge / 1000)}s-old cache`,
+          'Goal API ' + endpoint + ' failed (' + (err?.message ?? 'unknown') + '), serving ' + staleAge + 'ms-old cache',
         );
         return hit;
       }
@@ -237,13 +254,13 @@ export class GoalApiProvider implements OnModuleInit {
 
   private assertId(value: string, label: string) {
     if (!value || value.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(value)) {
-      throw new BadRequestException(`Invalid ${label}`);
+      throw new BadRequestException('Invalid ' + label);
     }
   }
 
   private assertDate(date: string) {
     const validShape = /^\d{4}-\d{2}-\d{2}$/.test(date);
-    const parsed = validShape ? new Date(`${date}T00:00:00.000Z`) : null;
+    const parsed = validShape ? new Date(date + 'T00:00:00.000Z') : null;
     if (!parsed || isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
       throw new BadRequestException('Invalid date; expected YYYY-MM-DD');
     }
@@ -266,10 +283,10 @@ export class GoalApiProvider implements OnModuleInit {
     return data;
   }
 
-  // ── Fixtures ───────────────────────────────────────────────────────────────
+  // -- Fixtures --
 
   async getLive(): Promise<NormalizedFootballMatch[]> {
-    const cached = await this.getCached('/fixtures/live', 2 * 60_000, 10 * 60_000);
+    const cached = await this.getCached('/fixtures/live', 110_000, 10 * 60_000);
     const fetchedAt = new Date(cached.fetchedAt);
     return this.listData(cached.data).map((f: any) => this.normalize(f, fetchedAt));
   }
@@ -279,7 +296,7 @@ export class GoalApiProvider implements OnModuleInit {
     const isToday = date === new Date().toISOString().split('T')[0];
     const ttl = isToday ? 5 * 60_000 : 60 * 60_000;
     const cached = await this.getCached(
-      `/fixtures/date/${date}`,
+      '/fixtures/date/' + date,
       ttl,
       isToday ? 30 * 60_000 : BY_DATE_MAX_STALE_MS,
     );
@@ -294,18 +311,18 @@ export class GoalApiProvider implements OnModuleInit {
     return this.listData(cached.data).map((f: any) => this.normalize(f, fetchedAt));
   }
 
-  // ── Match detail endpoints (new capabilities) ──────────────────────────────
+  // -- Match detail endpoints (new capabilities) --
 
   async getEvents(fixtureId: string) {
     this.assertId(fixtureId, 'fixture id');
-    const cached = await this.getCached(`/fixtures/${fixtureId}/events`, 60_000, 10 * 60_000);
+    const cached = await this.getCached('/fixtures/' + fixtureId + '/events', 60_000, 10 * 60_000);
     return this.listData(cached.data);
   }
 
   async getLineups(fixtureId: string) {
     this.assertId(fixtureId, 'fixture id');
     const cached = await this.getCached(
-      `/fixtures/${fixtureId}/lineups`,
+      '/fixtures/' + fixtureId + '/lineups',
       10 * 60_000,
       60 * 60_000,
     );
@@ -314,19 +331,19 @@ export class GoalApiProvider implements OnModuleInit {
 
   async getStatistics(fixtureId: string) {
     this.assertId(fixtureId, 'fixture id');
-    const cached = await this.getCached(`/fixtures/${fixtureId}/statistics`, 60_000, 10 * 60_000);
+    const cached = await this.getCached('/fixtures/' + fixtureId + '/statistics', 60_000, 10 * 60_000);
     return this.singleData(cached.data);
   }
 
   async getCommentary(fixtureId: string) {
     this.assertId(fixtureId, 'fixture id');
-    const cached = await this.getCached(`/fixtures/${fixtureId}/commentary`, 60_000, 10 * 60_000);
+    const cached = await this.getCached('/fixtures/' + fixtureId + '/commentary', 60_000, 10 * 60_000);
     return this.listData(cached.data);
   }
 
   private async getFixtureEntry(fixtureId: string): Promise<CacheEntry> {
     this.assertId(fixtureId, 'fixture id');
-    return this.getCached(`/fixtures/${fixtureId}`, 60_000, 10 * 60_000);
+    return this.getCached('/fixtures/' + fixtureId, 60_000, 10 * 60_000);
   }
 
   async getFixtureDetail(fixtureId: string) {
@@ -340,39 +357,41 @@ export class GoalApiProvider implements OnModuleInit {
     return fixture ? this.normalize(fixture, new Date(cached.fetchedAt)) : null;
   }
 
-  // ── Standings ──────────────────────────────────────────────────────────────
+  // -- Standings --
 
   async getStandings(leagueId: string) {
     this.assertId(leagueId, 'league id');
-    const cached = await this.getCached(`/standings/${leagueId}`, 5 * 60_000, 60 * 60_000);
-    return this.listData(cached.data);
+    const cached = await this.getCached('/standings/' + leagueId, 5 * 60_000, 60 * 60_000);
+    return this.listData(cached.data).map((s: any) => this.normalizeStanding(s));
   }
 
   async getTeamDetail(teamId: string) {
     this.assertId(teamId, 'team id');
-    const cached = await this.getCached(`/teams/${teamId}`, 60 * 60_000, BY_DATE_MAX_STALE_MS);
+    const cached = await this.getCached('/teams/' + teamId, 60 * 60_000, BY_DATE_MAX_STALE_MS);
     return this.singleData(cached.data);
   }
 
   async getTeamSquad(teamId: string) {
     this.assertId(teamId, 'team id');
-    const cached = await this.getCached(`/teams/${teamId}/players`, 60 * 60_000, BY_DATE_MAX_STALE_MS);
+    const cached = await this.getCached('/teams/' + teamId + '/players', 60 * 60_000, BY_DATE_MAX_STALE_MS);
     return this.listData(cached.data);
   }
 
   async getTeamResults(teamId: string) {
     this.assertId(teamId, 'team id');
-    const cached = await this.getCached(`/teams/${teamId}/results`, 5 * 60_000, 60 * 60_000);
-    return this.listData(cached.data);
+    const cached = await this.getCached('/teams/' + teamId + '/results', 5 * 60_000, 60 * 60_000);
+    const fetchedAt = new Date(cached.fetchedAt);
+    return this.listData(cached.data).map((f: any) => this.normalize(f, fetchedAt));
   }
 
   async getTeamUpcoming(teamId: string) {
     this.assertId(teamId, 'team id');
-    const cached = await this.getCached(`/teams/${teamId}/upcoming`, 5 * 60_000, 60 * 60_000);
-    return this.listData(cached.data);
+    const cached = await this.getCached('/teams/' + teamId + '/upcoming', 5 * 60_000, 60 * 60_000);
+    const fetchedAt = new Date(cached.fetchedAt);
+    return this.listData(cached.data).map((f: any) => this.normalize(f, fetchedAt));
   }
 
-  // ── Normalize ──────────────────────────────────────────────────────────────
+  // -- Normalize --
 
   private numberOrNull(value: unknown): number | null {
     if (value == null || (typeof value !== 'number' && typeof value !== 'string')) return null;
@@ -393,7 +412,7 @@ export class GoalApiProvider implements OnModuleInit {
     let elapsedExtra = this.numberOrNull(f.matchExtra);
 
     if (elapsed == null && f.matchMinute != null) {
-      const match = String(f.matchMinute).trim().match(/^(\d+)(?:\+(\d+)?)?$/);
+      const match = String(f.matchMinute).trim().match(/^(\d+)(?:\+(\d+))?$/);
       if (match) {
         elapsed = Number(match[1]);
         if (elapsedExtra == null && match[2]) elapsedExtra = Number(match[2]);
@@ -417,8 +436,8 @@ export class GoalApiProvider implements OnModuleInit {
       } else if (f.matchTime) {
         const rawTime = String(f.matchTime);
         if (/^\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/.test(rawTime)) {
-          const time = rawTime.length === 5 ? `${rawTime}:00` : rawTime;
-          candidates.push(`${f.matchDate}T${time}Z`);
+          const time = rawTime.length === 5 ? rawTime + ':00' : rawTime;
+          candidates.push(f.matchDate + 'T' + time + 'Z');
         }
       }
     }
@@ -435,7 +454,7 @@ export class GoalApiProvider implements OnModuleInit {
     if (!f?.id) throw new BadGatewayException('Goal API returned a fixture without an id');
     const { elapsed, elapsedExtra } = this.normalizeElapsed(f);
     return {
-      providerId: `goalapi-${f.id}`,
+      providerId: 'goalapi-',
       goalApiId: f.id,
       id: f.id,
       lastSyncedAt,
@@ -460,6 +479,28 @@ export class GoalApiProvider implements OnModuleInit {
       round: f.matchRound ?? null,
       venue: f.matchStadium ?? null,
       kickoff: this.normalizeKickoff(f),
+    };
+  }
+
+  private normalizeStanding(r: any) {
+    const n = (v: unknown) => this.numberOrNull(v);
+    const gf = n(r.overallLeagueGF);
+    const ga = n(r.overallLeagueGA);
+    return {
+      id: r.id ?? null,
+      position: n(r.overallLeaguePosition),
+      teamId: r.team?.id ?? r.teamId ?? null,
+      teamName: r.teamName ?? r.team?.name ?? 'Unknown team',
+      badge: r.team?.badge ?? null,
+      played: n(r.overallLeaguePlayed),
+      won: n(r.overallLeagueW),
+      drawn: n(r.overallLeagueD),
+      lost: n(r.overallLeagueL),
+      goalsFor: gf,
+      goalsAgainst: ga,
+      goalDiff: gf != null && ga != null ? gf - ga : null,
+      points: n(r.overallLeaguePTS),
+      promotion: r.overallPromotion ?? null,
     };
   }
 }

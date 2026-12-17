@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { Colors } from '../constants/colors';
 import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
@@ -33,6 +33,7 @@ export default function LiveScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { colors } = useAppColors();
+  const isFocused = useIsFocused();
 
   const [sport, setSport] = useState<SportFilter>('ALL');
   const [football, setFootball] = useState<FootballMatch[]>([]);
@@ -63,11 +64,13 @@ export default function LiveScreen() {
     }
   }, []);
 
+  useEffect(() => { load('initial'); }, [load]);
+
   useEffect(() => {
-    load('initial');
-    const interval = setInterval(() => load('pull'), 30000);
-    return () => clearInterval(interval);
-  }, [load]);
+    if (!isFocused) return;
+    const t = setInterval(() => load('pull'), 30000);
+    return () => clearInterval(t);
+  }, [isFocused, load]);
 
   useLiveUpdates({
     onFootballUpdate: (matches) => {
@@ -172,7 +175,7 @@ export default function LiveScreen() {
             <>
               {sport === 'ALL' && (
                 <View style={[styles.compHead, { borderBottomColor: colors.line, marginTop: 8 }]}>
-                  <Text style={[styles.compName, { color: colors.text }]}>CRICKET</Text>
+                  <Text style={[styles.compName, { color: Colors.text }]}>CRICKET</Text>
                   <Text style={[styles.compCount, { color: Colors.primary }]}>{cricket.length} LIVE</Text>
                 </View>
               )}

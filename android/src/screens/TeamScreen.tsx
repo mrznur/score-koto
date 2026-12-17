@@ -16,26 +16,29 @@ import { useAppColors } from '../hooks/useAppColors';
 import TopBar from '../components/layout/TopBar';
 import SectionHeader from '../components/layout/SectionHeader';
 import FootballMatchRow from '../components/match/FootballMatchRow';
-import { footballApi } from '../services/api';
+import { footballApi, type FootballMatch } from '../services/api';
+import { matchScore, matchStatus } from '../utils/matchDisplay';
 import { useFollowing } from '../hooks/useFollowing';
 
 const TABS = ['OVERVIEW', 'SQUAD', 'RESULTS', 'FIXTURES'];
 
-function isLive(s: string) { return ['LIVE','1H','HT','2H','ET','P','BT'].includes(s); }
-function isFinished(s: string) { return ['FT','AET','PEN'].includes(s); }
-
-function matchStatus(m: any): string {
-  if (isLive(m.matchStatus ?? m.status ?? '')) return m.matchMinute ? `${m.matchMinute}'` : 'LIVE';
-  if (isFinished(m.matchStatus ?? m.status ?? '')) return 'FT';
-  if (m.kickoffUtc) return new Date(m.kickoffUtc).toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
-  return '';
-}
-
-function matchScore(m: any): string {
-  const hs = m.homeTeamFtScore ?? m.homeTeamScore;
-  const as = m.awayTeamFtScore ?? m.awayTeamScore;
-  if (hs != null && as != null) return `${hs} - ${as}`;
-  return '-';
+function MatchRows({ list, onOpen }: { list: FootballMatch[]; onOpen: (id: string) => void }) {
+  return (
+    <>
+      {list.map(m => (
+        <FootballMatchRow
+          key={m.id}
+          home={m.homeTeam}
+          away={m.awayTeam}
+          homeLogo={m.homeTeamLogo}
+          awayLogo={m.awayTeamLogo}
+          score={matchScore(m)}
+          status={matchStatus(m)}
+          onClick={() => onOpen(m.id)}
+        />
+      ))}
+    </>
+  );
 }
 
 function positionColor(type: string): string {
@@ -57,24 +60,31 @@ export default function TeamScreen() {
   const [tab, setTab] = useState('OVERVIEW');
   const [team, setTeam] = useState<any>(null);
   const [squad, setSquad] = useState<any[]>([]);
-  const [results, setResults] = useState<any[]>([]);
-  const [fixtures, setFixtures] = useState<any[]>([]);
+  const [results, setResults] = useState<FootballMatch[]>([]);
+  const [fixtures, setFixtures] = useState<FootballMatch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [partialFail, setPartialFail] = useState(false);
+
+  const openMatch = (id: string) => navigation.navigate('MatchDetail', { matchId: id, sport: 'football' });
 
   useEffect(() => {
-    if (!teamId) return;
-    Promise.all([
+    if (!teamId) { setLoading(false); return; }
+    let cancelled = false;
+    Promise.allSettled([
       footballApi.getTeam(teamId),
       footballApi.getTeamSquad(teamId),
       footballApi.getTeamResults(teamId),
       footballApi.getTeamFixtures(teamId),
     ]).then(([t, s, r, f]) => {
-      setTeam(t);
-      setSquad(Array.isArray(s) ? s : []);
-      setResults(Array.isArray(r) ? r.slice(0, 10) : []);
-      setFixtures(Array.isArray(f) ? f.slice(0, 10) : []);
-    }).catch(console.error)
-      .finally(() => setLoading(false));
+      if (cancelled) return;
+      if (t.status === 'fulfilled') setTeam(t.value);
+      if (s.status === 'fulfilled') setSquad(Array.isArray(s.value) ? s.value : []);
+      if (r.status === 'fulfilled') setResults(r.value.slice(0, 10));
+      if (f.status === 'fulfilled') setFixtures(f.value.slice(0, 10));
+      setPartialFail([t, s, r, f].some(x => x.status === 'rejected'));
+      setLoading(false);
+    });
+    return () => { cancelled = true; };
   }, [teamId]);
 
   const following = isFollowing(teamId, 'team');
@@ -165,6 +175,10 @@ export default function TeamScreen() {
 
       <View style={{ paddingHorizontal: 16 }}>
 
+        {partialFail && (
+          <Text style={[styles.empty, { color: Colors.primary }]}>SOME TEAM DATA UNAVAILABLE</Text>
+        )}
+
         {/* OVERVIEW */}
         {tab === 'OVERVIEW' && (
           <>
@@ -189,17 +203,7 @@ export default function TeamScreen() {
               <>
                 <SectionHeader number="02" title="Recent results" />
                 <View style={[styles.matchList, { borderColor: colors.line }]}>
-                  {results.slice(0, 5).map((m: any, i: number) => (
-                    <FootballMatchRow
-                      key={m.id ?? i}
-                      home={m.homeTeamName}
-                      away={m.awayTeamName}
-                      homeLogo={m.teamHomeBadge ?? null}
-                      awayLogo={m.teamAwayBadge ?? null}
-                      score={matchScore(m)}
-                      status="FT"
-                    />
-                  ))}
+                  <MatchRows list={results.slice(0, 5)} onOpen={openMatch} />
                 </View>
               </>
             )}
@@ -230,7 +234,7 @@ export default function TeamScreen() {
                         <View style={styles.playerInfo}>
                           <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>{p.name}</Text>
                           <Text style={[styles.playerMeta, { color: colors.muted }]}>
-                            {[p.nationality, p.age && `Age ${p.age}`].filter(Boolean).join(' Â· ')}
+                            {[p.nationality, p.age && `Age ${p.age}`].filter(Boolean).join(' · ')}
                           </Text>
                         </View>
                         <View style={[styles.posBadge, { backgroundColor: positionColor(pos) + '22', borderColor: positionColor(pos) }]}>
@@ -258,17 +262,7 @@ export default function TeamScreen() {
               <Text style={[styles.empty, { color: colors.muted }]}>No results available</Text>
             ) : (
               <View style={[styles.matchList, { borderColor: colors.line }]}>
-                {results.map((m: any, i: number) => (
-                  <FootballMatchRow
-                    key={m.id ?? i}
-                    home={m.homeTeamName}
-                    away={m.awayTeamName}
-                    homeLogo={m.teamHomeBadge ?? null}
-                    awayLogo={m.teamAwayBadge ?? null}
-                    score={matchScore(m)}
-                    status="FT"
-                  />
-                ))}
+                <MatchRows list={results} onOpen={openMatch} />
               </View>
             )}
           </>
@@ -282,17 +276,7 @@ export default function TeamScreen() {
               <Text style={[styles.empty, { color: colors.muted }]}>No upcoming fixtures</Text>
             ) : (
               <View style={[styles.matchList, { borderColor: colors.line }]}>
-                {fixtures.map((m: any, i: number) => (
-                  <FootballMatchRow
-                    key={m.id ?? i}
-                    home={m.homeTeamName}
-                    away={m.awayTeamName}
-                    homeLogo={m.teamHomeBadge ?? null}
-                    awayLogo={m.teamAwayBadge ?? null}
-                    score="-"
-                    status={matchStatus(m)}
-                  />
-                ))}
+                <MatchRows list={fixtures} onOpen={openMatch} />
               </View>
             )}
           </>

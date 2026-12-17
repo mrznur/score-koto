@@ -1,4 +1,4 @@
-import { FootballService } from './football.service';
+﻿import { FootballService } from './football.service';
 
 const match = {
   id: 'match-1',
@@ -21,30 +21,28 @@ function createService() {
 }
 
 describe('FootballService', () => {
-  it('propagates a primary live failure instead of broadcasting an empty list', async () => {
+  it('returns only the live endpoint for /football/live', async () => {
+    const { service, provider } = createService();
+    provider.getLive.mockResolvedValue([match]);
+    await expect(service.getLive()).resolves.toEqual([match]);
+    expect(provider.getResultsToday).not.toHaveBeenCalled();
+  });
+
+  it('propagates a live failure instead of returning an empty list', async () => {
     const { service, provider } = createService();
     const error = new Error('provider unavailable');
     provider.getLive.mockRejectedValue(error);
-    provider.getResultsToday.mockResolvedValue([]);
-
     await expect(service.getLive()).rejects.toBe(error);
   });
 
-  it('does not disguise a results failure as a successful empty live feed', async () => {
+  it('only fetches the requested sections', async () => {
     const { service, provider } = createService();
-    const error = new Error('results unavailable');
-    provider.getLive.mockResolvedValue([]);
-    provider.getResultsToday.mockRejectedValue(error);
-
-    await expect(service.getLive()).rejects.toBe(error);
-  });
-
-  it('returns real live matches when only the supplemental results request fails', async () => {
-    const { service, provider } = createService();
-    provider.getLive.mockResolvedValue([match]);
-    provider.getResultsToday.mockRejectedValue(new Error('results unavailable'));
-
-    await expect(service.getLive()).resolves.toEqual([match]);
+    provider.getFixtureNormalized.mockResolvedValue(match);
+    provider.getEvents.mockResolvedValue([]);
+    await service.getMatchDetail('match-1', ['events']);
+    expect(provider.getStatistics).not.toHaveBeenCalled();
+    expect(provider.getLineups).not.toHaveBeenCalled();
+    expect(provider.getCommentary).not.toHaveBeenCalled();
   });
 
   it('uses only the live endpoint for scheduled pushes', async () => {
@@ -90,7 +88,7 @@ describe('FootballService', () => {
     provider.getLineups.mockRejectedValue(new Error('lineups failed'));
     provider.getCommentary.mockResolvedValue([{ text: 'Kick off' }]);
 
-    const result = await service.getMatchDetail('match-1');
+    const result = await service.getMatchDetail('match-1', ['events', 'statistics', 'lineups', 'commentary']);
 
     expect(result).toMatchObject({
       match,

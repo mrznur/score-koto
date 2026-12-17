@@ -1,4 +1,4 @@
-import {
+﻿import {
   BadGatewayException,
   Injectable,
   Logger,
@@ -60,6 +60,11 @@ export class CricketProviderManager {
       quotaLimit: key.limit,
       lastError: key.lastError,
     }));
+  }
+
+  getRemainingQuota(): number {
+    this.resetExpiredUsage();
+    return this.keys.reduce((sum, k) => sum + Math.max(0, k.limit - k.used), 0);
   }
 
   private getAvailableKey(): CricketKey | null {

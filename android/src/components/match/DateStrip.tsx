@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-nati
 import { Colors } from '../../constants/colors';
 import { Fonts } from '../../constants/typography';
 import { useAppColors } from '../../hooks/useAppColors';
+import { localDateStr } from '../../utils/dates';
 
 function generateDates() {
   const days = [];
@@ -13,7 +14,7 @@ function generateDates() {
     days.push({
       label: d.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(),
       date: d.getDate().toString(),
-      fullDate: d.toISOString().split('T')[0],
+      fullDate: localDateStr(d),
       isToday: i === 0,
       isFuture: i > 0,
     });

@@ -1,19 +1,12 @@
 import { RouteProp, useRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../types';
 import TabNavigator from './TabNavigator';
 import MatchDetailScreen from '../screens/MatchDetailScreen';
 import CricketMatchDetailScreen from '../screens/CricketMatchDetailScreen';
 import FixturesScreen from '../screens/FixturesScreen';
 import StandingsScreen from '../screens/StandingsScreen';
 import TeamScreen from '../screens/TeamScreen';
-
-export type RootStackParamList = {
-  Tabs: undefined;
-  MatchDetail: { matchId: string; sport: 'football' | 'cricket' };
-  Fixtures: undefined;
-  Standings: undefined;
-  Team: { teamId: string; teamName?: string };
-};
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 

@@ -1,6 +1,6 @@
 # Score Koto
 
-Private sports information app for Android. Displays real football and cricket data â€” live scores, fixtures, results, standings, and match details.
+Private sports information app for Android. Displays real football and cricket data — live scores, fixtures, results, standings, and match details.
 
 ## Structure
 
@@ -8,7 +8,7 @@ Private sports information app for Android. Displays real football and cricket d
 Score Koto/
   android/        React Native (Expo) app
   backend/        NestJS + PostgreSQL API server
-  design/         Web UI prototype in Figma Make (React + Vite â€” design reference only, not shipped)
+  design/         Web UI prototype in Figma Make (React + Vite — design reference only, not shipped)
   docs/           Architecture and development documentation
   docker-compose.yml  PostgreSQL + Redis for local development
 ```
@@ -25,13 +25,15 @@ Score Koto/
 docker compose up -d          # PostgreSQL on :5433, Redis on :6379
 cd backend
 npm install
-npx prisma migrate dev
+migrate dev           # locally — creates migrations from schema changes
+migrate deploy        # production — applies pending migrations
 npm run dev
 # API at http://localhost:3000/api/v1
 # Swagger at http://localhost:3000/api/docs
 ```
 
 ### Android app
+
 ```bash
 cd android
 npm install
@@ -40,6 +42,7 @@ npm start                     # Expo dev server
 ```
 
 ### Design reference
+
 ```bash
 cd design
 pnpm install
@@ -49,13 +52,10 @@ pnpm dev                      # opens at http://localhost:8443
 ## API providers
 
 **Football:**
-- [Goal API](https://goal-api.com) â€” primary, 1,000 requests/day (free tier), hard stop at 90% (900)
-- [API-Football](https://www.api-football.com) â€” secondary, 100 req/day free
-- [football-data.org](https://www.football-data.org) â€” fixtures/schedules, 10 req/min
-- [TheSportsDB](https://www.thesportsdb.com) â€” live fallback, unlimited free tier
+- Goal API — primary football provider
 
 **Cricket:**
-- [CricketData (cricapi.com)](https://cricketdata.org) â€” 100 req/day free (supports two keys)
+- CricketData — primary cricket provider
 
 ## Docs
 - [Architecture](docs/ARCHITECTURE.md)

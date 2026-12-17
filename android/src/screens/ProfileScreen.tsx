@@ -10,7 +10,7 @@ import Toggle from '../components/ui/Toggle';
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
-  const { colors } = useAppColors();
+  const { colors, scheme, toggle } = useAppColors();
 
   return (
     <ScrollView
@@ -35,7 +35,7 @@ export default function ProfileScreen() {
         </View>
         <View style={styles.profileInfo}>
           <Text style={[styles.profileName, { color: colors.text }]}>Alex D.</Text>
-          <Text style={[styles.profileSub, { color: colors.muted }]}>London Â· GMT +1</Text>
+          <Text style={[styles.profileSub, { color: colors.muted }]}>London · GMT +1</Text>
         </View>
         <Text style={[styles.editLabel, { color: colors.muted }]}>EDIT</Text>
       </View>
@@ -103,7 +103,7 @@ export default function ProfileScreen() {
             <Text style={[styles.prefLabel, { color: colors.text }]}>Dark appearance</Text>
             <Text style={[styles.prefSub, { color: colors.muted }]}>Use black system surfaces</Text>
           </View>
-          <Toggle defaultOn={false} />
+          <Toggle value={scheme === 'dark'} onValueChange={toggle} />
         </View>
         <View style={[styles.prefRow, { borderBottomColor: colors.line, borderBottomWidth: 1 }]}>
           <View style={styles.prefInfo}>
@@ -139,7 +139,7 @@ export default function ProfileScreen() {
 
       {/* Version */}
       <Text style={[styles.version, { color: colors.muted }]}>
-        SCORE KOTO Â· VERSION 1.0.4 Â· BUILD 204
+        SCORE KOTO · VERSION 1.0.4 · BUILD 204
       </Text>
     </ScrollView>
   );

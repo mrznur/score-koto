@@ -56,7 +56,7 @@ export function isTop5League(m: FootballMatch): boolean {
   return slot >= 2 && slot <= 6;
 }
 
-// Top 5 domestic leagues + UEFA Champions League â€” slots 1-6
+// Top 5 domestic leagues + UEFA Champions League — slots 1-6
 // (same set FixturesScreen opens by default)
 export function isTop5OrUcl(m: FootballMatch): boolean {
   const slot = getSlot(m.competition, m.country);
@@ -64,7 +64,7 @@ export function isTop5OrUcl(m: FootballMatch): boolean {
 }
 
 export function getSlot(competition: string, country: string | null): number {
-  const low = competition.toLowerCase().trim();
+  const low = competition.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const countryLow = (country ?? '').toLowerCase();
   for (const rule of LEAGUE_RULES) {
     if (low !== rule.name) continue;
@@ -88,7 +88,7 @@ export function sortedLive(matches: FootballMatch[]): FootballMatch[] {
 // Aliases are matched EXACTLY after normalising (lowercase, no accents/punctuation)
 // so "Real Madrid Castilla" won't match.
 const TOP_CLUBS: string[][] = [
-  ['Bayern MÃ¼nchen', 'Bayern Munich', 'FC Bayern MÃ¼nchen', 'Bayern Munchen'],
+  ['Bayern München', 'Bayern Munich', 'FC Bayern München', 'Bayern Munchen'],
   ['Arsenal'],
   ['Paris Saint-Germain', 'Paris Saint Germain', 'Paris SG', 'PSG'],
   ['Barcelona', 'FC Barcelona'],
@@ -104,7 +104,7 @@ const TOP_CLUBS: string[][] = [
   ['Benfica', 'SL Benfica'],
   ['AFC Bournemouth', 'Bournemouth'],
   ['Sporting Portugal', 'Sporting CP', 'Sporting Lisbon'],
-  ['AtlÃ©tico Madrid', 'Atletico Madrid', 'Atletico de Madrid', 'Club Atletico de Madrid'],
+  ['Atlético Madrid', 'Atletico Madrid', 'Atletico de Madrid', 'Club Atletico de Madrid'],
   ['Lazio', 'SS Lazio'],
   ['Club Brugge', 'Club Brugge KV'],
   ['Real Betis', 'Betis'],

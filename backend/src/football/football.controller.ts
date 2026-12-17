@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { FootballService } from './football.service';
 
@@ -20,8 +20,13 @@ export class FootballController {
   getResults() { return this.footballService.getResults(); }
 
   @Get('matches/:id')
-  @ApiOperation({ summary: 'Get match with full Goal API detail' })
-  getMatch(@Param('id') id: string) { return this.footballService.getMatchDetail(id); }
+  @ApiOperation({ summary: 'Match + selected sections (?sections=events,statistics,lineups,commentary)' })
+  getMatch(@Param('id') id: string, @Query('sections') sections?: string) {
+    return this.footballService.getMatchDetail(
+      id,
+      sections ? sections.split(',').map((s) => s.trim()) : undefined,
+    );
+  }
 
   @Get('by-date/:date')
   @ApiOperation({ summary: 'Get all football matches for a date (YYYY-MM-DD)' })

@@ -1,8 +1,6 @@
-﻿import { useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
-import type { FootballMatch, CricketMatch } from '../services/api';
-
-const SOCKET_URL = 'http://192.168.0.109:3000';
+import { API_KEY, SOCKET_URL, type CricketMatch, type FootballMatch } from '../services/api';
 
 interface UseLiveUpdatesProps {
   onFootballUpdate?: (matches: FootballMatch[]) => void;
@@ -10,38 +8,20 @@ interface UseLiveUpdatesProps {
 }
 
 export function useLiveUpdates({ onFootballUpdate, onCricketUpdate }: UseLiveUpdatesProps) {
-  const socketRef = useRef<Socket | null>(null);
+  const handlers = useRef({ onFootballUpdate, onCricketUpdate });
+  handlers.current = { onFootballUpdate, onCricketUpdate };
 
   useEffect(() => {
-    const socket = io(SOCKET_URL, {
+    const socket: Socket = io(SOCKET_URL, {
       transports: ['websocket'],
+      auth: { apiKey: API_KEY },
       reconnection: true,
       reconnectionDelay: 2000,
-      reconnectionAttempts: 10,
+      reconnectionDelayMax: 30000,
+      reconnectionAttempts: Infinity,
     });
-
-    socketRef.current = socket;
-
-    socket.on('connect', () => {
-      console.log('WebSocket connected:', socket.id);
-    });
-
-    socket.on('disconnect', () => {
-      console.log('WebSocket disconnected');
-    });
-
-    socket.on('football:live', (matches: FootballMatch[]) => {
-      console.log('WebSocket push: football live', matches.length);
-      onFootballUpdate?.(matches);
-    });
-
-    socket.on('cricket:live', (matches: CricketMatch[]) => {
-      console.log('WebSocket push: cricket live', matches.length);
-      onCricketUpdate?.(matches);
-    });
-
-    return () => {
-      socket.disconnect();
-    };
+    socket.on('football:live', (m: FootballMatch[]) => handlers.current.onFootballUpdate?.(m));
+    socket.on('cricket:live', (m: CricketMatch[]) => handlers.current.onCricketUpdate?.(m));
+    return () => { socket.disconnect(); };
   }, []);
 }

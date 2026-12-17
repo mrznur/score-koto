@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+﻿import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../common/prisma.service';
 import { CricketProviderManager } from '../providers/cricket-provider.manager';
 import { NormalizedCricketMatch } from '../providers/provider.types';
@@ -9,13 +9,14 @@ const CRICKET_MAX_PAGES = 20;
 @Injectable()
 export class CricketService {
   private readonly logger = new Logger(CricketService.name);
+  private readonly scorecardInFlight = new Map<string, Promise<number>>();
 
   constructor(
     private prisma: PrismaService,
     private providers: CricketProviderManager,
   ) {}
 
-  // ── Activity check (used by the scheduler to avoid wasting quota) ─────────
+  // Activity check (used by the scheduler to avoid wasting quota) ---------
 
   /** True if a match is live, or should have started within the last 30 min / starts within 15 min. */
   async hasActivity(): Promise<boolean> {
@@ -38,7 +39,16 @@ export class CricketService {
     return count > 0;
   }
 
-  // ── Sync ───────────────────────────────────────────────────────────────────
+  remainingQuota(): number { return this.providers.getRemainingQuota(); }
+
+  async pruneSyncLogs(days = 14): Promise<number> {
+    const r = await this.prisma.syncLog.deleteMany({
+      where: { createdAt: { lt: new Date(Date.now() - days * 86_400_000) } },
+    });
+    return r.count;
+  }
+
+  // Sync -------------------------------------------------------------------
 
   async syncCurrent(): Promise<number> {
     this.logger.log('Syncing current cricket matches...');
@@ -92,7 +102,17 @@ export class CricketService {
     return this.fetchAndStoreScorecard(matchId, match.providerId);
   }
 
-  private async fetchAndStoreScorecard(matchId: string, providerId: string): Promise<number> {
+  private fetchAndStoreScorecard(matchId: string, providerId: string): Promise<number> {
+    const existing = this.scorecardInFlight.get(matchId);
+    if (existing) return existing;
+    const p = this.doFetchAndStoreScorecard(matchId, providerId).finally(() =>
+      this.scorecardInFlight.delete(matchId),
+    );
+    this.scorecardInFlight.set(matchId, p);
+    return p;
+  }
+
+  private async doFetchAndStoreScorecard(matchId: string, providerId: string): Promise<number> {
     const data = await this.providers.getScorecard(providerId);
     if (data.status !== 'success' || !Array.isArray(data.data?.scorecard)) return 0;
 
@@ -152,7 +172,7 @@ export class CricketService {
     });
   }
 
-  // ── Read ───────────────────────────────────────────────────────────────────
+  // Read -------------------------------------------------------------------
 
   async getLive() {
     return this.prisma.cricketMatch.findMany({
@@ -224,7 +244,7 @@ export class CricketService {
     return this.providers.getProviderStatuses();
   }
 
-  // ── Sync log ───────────────────────────────────────────────────────────────
+  // Sync log ---------------------------------------------------------------
 
   private async logSync(provider: string, job: string, status: string, records: number, error?: string) {
     await this.prisma.syncLog.create({ data: { provider, job, status, records, error } });

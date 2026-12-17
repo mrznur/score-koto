@@ -2,7 +2,8 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Fonts } from '../../constants/typography';
 import { useAppColors } from '../../hooks/useAppColors';
 import { CricketMatch } from '../../services/api';
-import { cricketScore } from '../../utils/matchDisplay';
+import { cricketScore, isCricketLive, isCricketOutdated } from '../../utils/matchDisplay';
+import { Colors } from '../../constants/colors';
 import LiveDot from '../ui/LiveDot';
 import TeamBadge from '../ui/TeamBadge';
 
@@ -14,7 +15,8 @@ interface CricketMatchRowProps {
 
 export default function CricketMatchRow({ match, onPress, showDate = false }: CricketMatchRowProps) {
   const { colors } = useAppColors();
-  const live = !match.stale && match.matchStarted && !match.matchEnded;
+  const live = isCricketLive(match);
+  const outdated = !match.stale && match.matchStarted && !match.matchEnded && isCricketOutdated(match);
   const date = new Date(match.date);
   const dateLabel = Number.isNaN(date.getTime())
     ? '—'
@@ -57,6 +59,7 @@ export default function CricketMatchRow({ match, onPress, showDate = false }: Cr
       <Text style={[styles.status, { color: colors.muted }]} numberOfLines={2}>
         {match.status}
       </Text>
+      {outdated && <Text style={[styles.metaText, { color: Colors.primary }]}>DATA OUTDATED</Text>}
     </TouchableOpacity>
   );
 }

@@ -1,13 +1,9 @@
-import { Global, Module } from '@nestjs/common';
-import { PrismaService } from './prisma.service';
-import { QuotaService } from './quota.service';
+﻿import { Global, Module } from "@nestjs/common";
+import { QuotaService } from "./quota.service";
 
-/**
- * Global module: any module can inject QuotaService without importing this module again.
- */
 @Global()
 @Module({
-  providers: [PrismaService, QuotaService],
+  providers: [QuotaService],
   exports: [QuotaService],
 })
 export class QuotaModule {}

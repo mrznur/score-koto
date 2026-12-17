@@ -49,3 +49,12 @@ export function cricketScore(match: CricketMatch, team: string, index: number): 
   const hasInningLabels = scores.some(s => !!s.inning?.trim());
   return hasInningLabels ? null : scores[index] ?? null;
 }
+
+const CRICKET_OUTDATED_MS = 25 * 60_000;
+export function isCricketOutdated(m: Pick<CricketMatch, 'lastSyncedAt'>, now = Date.now()): boolean {
+  const t = new Date(m.lastSyncedAt).getTime();
+  return !Number.isFinite(t) || now - t > CRICKET_OUTDATED_MS;
+}
+export function isCricketLive(m: CricketMatch): boolean {
+  return !m.stale && m.matchStarted && !m.matchEnded && !isCricketOutdated(m);
+}

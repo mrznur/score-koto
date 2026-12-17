@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+﻿import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation, useIsFocused } from '@react-navigation/native';
 import { Colors } from '../constants/colors';
 import { Fonts } from '../constants/typography';
 import { useAppColors } from '../hooks/useAppColors';
@@ -24,6 +24,7 @@ import MoreLiveSection from '../components/home/MoreLiveSection';
 import NextUpSection from '../components/home/NextUpSection';
 import SportsGrid from '../components/home/SportsGrid';
 import { footballApi, cricketApi, FootballMatch, CricketMatch } from '../services/api';
+import { fetchFootballForLocalDate } from '../services/schedule';
 import { useLiveUpdates } from '../hooks/useLiveUpdates';
 import { useFollowing } from '../hooks/useFollowing';
 import YourTeamsSection from '../components/home/YourTeamSection';
@@ -31,14 +32,16 @@ import { buildFollowedTeams, pickYourTeamsMatches } from '../utils/followed';
 import { isTop5League, isTop5OrUcl, sortedLive } from '../utils/footballRanking';
 import {
   buildFeatured, cleanLive, dedupeMatches, fixEarlyLive, isLiveStatus, isUpcomingStatus,
-  kickoffTimestamp, kickoffUtcDate, sameMatch,
+  kickoffTimestamp, sameMatch,
 } from '../utils/featured';
 import { errorMessage, isTopCricketMatch, latestSync, settle } from '../utils/homeHelpers';
+import { isOnLocalDate, localDateStr } from '../utils/dates';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const { colors, scheme } = useAppColors();
+  const isFocused = useIsFocused();
   const { width: screenWidth } = useWindowDimensions();
   const cardWidth = screenWidth - 32; // matches the ScrollView's 16px horizontal padding
 
@@ -48,61 +51,44 @@ export default function HomeScreen() {
   const [failed, setFailed] = useState({ football: false, cricket: false, fixtures: false });
   const [liveFootball, setLiveFootball] = useState<FootballMatch[]>([]);
   const [liveCricket, setLiveCricket] = useState<CricketMatch[]>([]);
-  const [upcomingFootball, setUpcomingFootball] = useState<FootballMatch[]>([]);
   const [nearbyFootball, setNearbyFootball] = useState<FootballMatch[]>([]);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-  const { items: followingItems, reload: reloadFollowing } = useFollowing();
-
-  // Home stays mounted behind the tabs, so re-read follows whenever it regains focus
-  useFocusEffect(useCallback(() => { reloadFollowing(); }, [reloadFollowing]));
+  const { items: followingItems } = useFollowing();
 
   const loadData = useCallback(async (mode: 'initial' | 'pull') => {
-    if (mode === 'initial') {
-      setLoading(true);
-      setError(null);
-    } else {
-      setRefreshing(true);
-    }
+    if (mode === 'initial') { setLoading(true); setError(null); } else { setRefreshing(true); }
 
-    const today = new Date().toISOString().split('T')[0];
-    const [fb, cr, fx, nb] = await Promise.all([
+    const [fb, cr, nb] = await Promise.all([
       settle(footballApi.getLive()),
       settle(cricketApi.getLive()),
-      settle(footballApi.getFixtures()),
-      // Single getByDate(today) — the same call Fixtures uses. Three concurrent getByDate
-      // calls hit football-data's ~6s rate limit and time out the 10s client request,
-      // so only one provider's slice arrived and most of today's matches were dropped.
-      settle(footballApi.getByDate(today)),
+      settle(fetchFootballForLocalDate(localDateStr())),
     ]);
 
-    if (!fb.ok && !cr.ok && !fx.ok) {
-      // Everything failed. On first load show the error screen; on refresh keep the old data.
+    if (!fb.ok && !cr.ok && !nb.ok) {
       if (mode === 'initial') setError(errorMessage(fb.e));
       setFailed({ football: true, cricket: true, fixtures: true });
     } else {
+      setError(null);
       if (fb.ok) setLiveFootball(sortedLive(cleanLive(fb.v)));
       if (cr.ok) setLiveCricket(cr.v);
-      if (fx.ok) setUpcomingFootball(fixEarlyLive(fx.v));
       if (nb.ok) setNearbyFootball(fixEarlyLive(nb.v));
-      setFailed({ football: !fb.ok, cricket: !cr.ok, fixtures: !fx.ok });
+      setFailed({ football: !fb.ok, cricket: !cr.ok, fixtures: !nb.ok });
       const synced = latestSync([
-        ...(fb.ok ? fb.v : []),
-        ...(cr.ok ? cr.v : []),
-        ...(fx.ok ? fx.v : []),
+        ...(fb.ok ? fb.v : []), ...(cr.ok ? cr.v : []), ...(nb.ok ? nb.v : []),
       ]);
       setLastUpdated(synced ?? new Date());
     }
-
     setLoading(false);
     setRefreshing(false);
   }, []);
 
+  useEffect(() => { loadData('initial'); }, [loadData]);
+
   useEffect(() => {
-    loadData('initial');
-    // Poll every 30s as backup in case WebSocket drops
-    const interval = setInterval(() => loadData('pull'), 30000);
-    return () => clearInterval(interval);
-  }, [loadData]);
+    if (!isFocused) return;
+    const t = setInterval(() => loadData('pull'), 30000);
+    return () => clearInterval(t);
+  }, [isFocused, loadData]);
 
   useLiveUpdates({
     onFootballUpdate: (matches) => {
@@ -119,7 +105,7 @@ export default function HomeScreen() {
 
   // Featured carousel: live big matches, else big results/fixtures within +-24h
   const now = Date.now();
-  const todayStr = new Date(now).toISOString().split('T')[0];
+  const todayLocal = localDateStr(new Date(now));
   const followed = buildFollowedTeams(followingItems);
   const featured = buildFeatured(liveFootball, nearbyFootball, now, followed);
   const yourTeams = pickYourTeamsMatches(followingItems, [...liveFootball, ...nearbyFootball], now);
@@ -131,12 +117,10 @@ export default function HomeScreen() {
     .filter(m => hasFollows || (isLiveStatus(m.status) && isTop5League(m)))
     .slice(0, 6);
   // Next up: today's not-yet-started matches from the top 5 leagues + UCL.
-  // No team filtering, no count cap. by-date data (yesterday/today/tomorrow) has real
-  // statuses and today's full schedule, so it is merged with the fixtures list.
-  const upcomingList = dedupeMatches([...nearbyFootball, ...upcomingFootball])
+  const upcomingList = dedupeMatches(nearbyFootball)
     .filter(m =>
       isUpcomingStatus(m.status) &&
-      kickoffUtcDate(m) === todayStr &&
+      isOnLocalDate(m) &&
       isTop5OrUcl(m))
     .sort((a, b) => (kickoffTimestamp(a) ?? 0) - (kickoffTimestamp(b) ?? 0));
 
@@ -186,7 +170,7 @@ export default function HomeScreen() {
           resizeMode="contain"
         />
         <TouchableOpacity style={styles.bellButton}>
-          <Icon name="bell" size={20} color={colors.text} />
+          <Icon name="bell" size="20" color={colors.text} />
           <View style={styles.notifDot} />
         </TouchableOpacity>
       </View>

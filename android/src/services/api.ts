@@ -1,16 +1,34 @@
-import axios from 'axios';
+﻿import axios from 'axios';
 
-// When Expo uses LAN mode, the emulator reaches the backend via your machine's LAN IP.
-// 10.0.2.2 works only in tunnel/localhost mode.
-// Using LAN IP directly works for both emulator and physical device on same network.
-const BASE_URL = 'http://192.168.0.109:3000/api/v1';
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.0.109:3000';
+export const API_KEY = process.env.EXPO_PUBLIC_API_KEY ?? '';
+export const BASE_URL = `${API_URL}/api/v1`;
+export const SOCKET_URL = API_URL;
 
 const client = axios.create({
   baseURL: BASE_URL,
   timeout: 10000,
+  headers: { 'x-api-key': API_KEY },
 });
 
-// ── Types ──────────────────────────────────────────────────────────────────
+export type MatchSection = 'events' | 'statistics' | 'lineups' | 'commentary';
+
+export interface StandingRow {
+  id: string | null;
+  position: number | null;
+  teamId: string | null;
+  teamName: string;
+  badge: string | null;
+  played: number | null;
+  won: number | null;
+  drawn: number | null;
+  lost: number | null;
+  goalsFor: number | null;
+  goalsAgainst: number | null;
+  goalDiff: number | null;
+  points: number | null;
+  promotion: string | null;
+}
 
 export interface FootballMatch {
   id: string;
@@ -117,14 +135,19 @@ export const footballApi = {
   getLive: () => client.get<FootballMatch[]>('/football/live').then(r => r.data),
   getFixtures: () => client.get<FootballMatch[]>('/football/fixtures').then(r => r.data),
   getResults: () => client.get<FootballMatch[]>('/football/results').then(r => r.data),
-  getMatch: (goalApiId: string) => client.get<any>(`/football/matches/${goalApiId}`).then(r => r.data),
+  getMatch: (id: string, sections?: MatchSection[]) =>
+    client
+      .get<any>(`/football/matches/${id}`, {
+        params: sections?.length ? { sections: sections.join(',') } : undefined,
+      })
+      .then(r => r.data),
   getByDate: (date: string) => client.get<FootballMatch[]>(`/football/by-date/${date}`).then(r => r.data),
-  getStandings: (leagueId: string) => client.get<any[]>(`/football/standings/${leagueId}`).then(r => r.data),
+  getStandings: (leagueId: string) => client.get<StandingRow[]>(`/football/standings/${leagueId}`).then(r => r.data),
   getTopLeagues: () => client.get<any[]>('/football/leagues/top').then(r => r.data),
   getTeam: (teamId: string) => client.get<any>(`/football/teams/${teamId}`).then(r => r.data),
   getTeamSquad: (teamId: string) => client.get<any[]>(`/football/teams/${teamId}/squad`).then(r => r.data),
-  getTeamResults: (teamId: string) => client.get<any[]>(`/football/teams/${teamId}/results`).then(r => r.data),
-  getTeamFixtures: (teamId: string) => client.get<any[]>(`/football/teams/${teamId}/fixtures`).then(r => r.data),
+  getTeamResults: (teamId: string) => client.get<FootballMatch[]>(`/football/teams/${teamId}/results`).then(r => r.data),
+  getTeamFixtures: (teamId: string) => client.get<FootballMatch[]>(`/football/teams/${teamId}/fixtures`).then(r => r.data),
 };
 
 // ── Cricket ────────────────────────────────────────────────────────────────

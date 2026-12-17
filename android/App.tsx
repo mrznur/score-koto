@@ -1,4 +1,4 @@
-import 'react-native-gesture-handler';
+﻿import 'react-native-gesture-handler';
 import { useCallback } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
@@ -10,6 +10,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import RootNavigator from './src/navigation/RootNavigator';
 import { ThemeProvider, useAppColors } from './src/hooks/useAppColors';
+import { FollowingProvider } from './src/hooks/useFollowing';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -27,7 +28,7 @@ function AppContent({ onReady }: { onReady: () => void }) {
 }
 
 export default function App() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     'Ndot-55': require('./assets/fonts/Ndot-55.otf'),
     'Ndot-57': require('./assets/fonts/Ndot-57.otf'),
     InterTight_400Regular,
@@ -42,12 +43,14 @@ export default function App() {
     await SplashScreen.hideAsync();
   }, []);
 
-  if (!fontsLoaded) return null;
+  if (!fontsLoaded && !fontError) return null; // on error, fall back to system fonts
 
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AppContent onReady={onReady} />
+        <FollowingProvider>
+          <AppContent onReady={onReady} />
+        </FollowingProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );

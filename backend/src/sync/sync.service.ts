@@ -1,8 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+﻿import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { FootballService } from '../football/football.service';
 import { CricketService } from '../cricket/cricket.service';
 import { LiveGateway } from '../live/live.gateway';
+
+const CRICKET_PAGES = 4;
+const CRICKET_SCORECARD_RESERVE = 20;
 
 @Injectable()
 export class SyncService {
@@ -42,15 +45,13 @@ export class SyncService {
     }
   }
 
-  // One live request every two minutes from 06:00–23:59 UTC: at most 540 of
-  // the 900-request hard-stop budget per day. Results are fetched on demand,
-  // leaving roughly 360 requests for interactive traffic. Provider caching
-  // coalesces concurrent clients and scheduled requests.
   @Cron('*/2 * * * *')
   async syncFootballLive() {
     const hour = new Date().getUTCHours();
-    const likelyActive = hour >= 6 && hour <= 23;
-    if (!likelyActive) return;
+    const start = Number(process.env.LIVE_PUSH_START_UTC ?? 6);
+    const end = Number(process.env.LIVE_PUSH_END_UTC ?? 23);
+    if (hour < start || hour > end) return;
+    if (this.liveGateway.clientCount === 0) return;
     await this.runJob('football-live', 2 * 60_000, async () => {
       const matches = await this.football.getLiveOnly();
       this.liveGateway.pushFootballUpdate(matches);
@@ -58,16 +59,25 @@ export class SyncService {
     });
   }
 
-  // Cricket: every 5 min when a match is live or about to start, otherwise every 30 min
   @Cron('*/5 * * * *')
   async syncCricket() {
     const active = await this.cricket.hasActivity();
-    await this.runJob('cricket', active ? 5 * 60_000 : 30 * 60_000, async () => {
+    await this.runJob('cricket', active ? 10 * 60_000 : 60 * 60_000, async () => {
+      if (this.cricket.remainingQuota() < CRICKET_PAGES + CRICKET_SCORECARD_RESERVE) {
+        this.logger.warn('[CRON] Cricket sync skipped: quota reserved for scorecards');
+        return;
+      }
       this.logger.log(`[CRON] Syncing cricket (${active ? 'active' : 'idle'})...`);
       await this.cricket.syncCurrent();
       const matches = await this.cricket.getLive();
       this.liveGateway.pushCricketUpdate(matches);
       this.logger.log(`[CRON] Pushed ${matches.length} live cricket matches via WebSocket`);
     });
+  }
+
+  @Cron('0 3 * * *')
+  async pruneLogs() {
+    const removed = await this.cricket.pruneSyncLogs(14);
+    this.logger.log(`[CRON] Pruned ${removed} old sync logs`);
   }
 }

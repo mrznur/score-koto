@@ -1,4 +1,4 @@
-# ── Android ──────────────────────────────────────────────────────────────────
+﻿# ── Android ──────────────────────────────────────────────────────────────────
 android/.gradle/
 android/local.properties
 android/app/build/
@@ -14,7 +14,6 @@ android/.cxx/
 backend/node_modules/
 backend/dist/
 backend/.env
-backend/prisma/migrations/**/migration_lock.toml
 
 # ── Docker ────────────────────────────────────────────────────────────────────
 docker-compose.override.yml
@@ -38,3 +37,7 @@ Thumbs.db
 .idea/
 *.iml
 .vscode/
+
+# ─── Claude ───────────────────────────────────────────────────────────────────
+.claude/.edit-baks/
+.claude/settings.local.json
